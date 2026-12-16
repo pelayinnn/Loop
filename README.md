@@ -1,0 +1,61 @@
+# Trainer – Web-App für Wahoo KICKR / Zwift Hub mit virtuellem Schalten
+
+Statische Web-App (kein Server, kein Build) zum Fahren auf dem Rollentrainer:
+
+- Verbindet sich per **Web Bluetooth (FTMS)** mit dem Trainer und zeigt Watt, Trittfrequenz, Geschwindigkeit, Strecke, Zeit.
+- **ERG-Modus** (feste Wattzahl) und **Steigungsmodus** mit **24 virtuellen Gängen**.
+- Schalten mit **Zwift Click** (v1 und v2), Zwift Ride/Play, Bildschirm-Tasten oder Tastatur.
+- Virtuelles Schalten **nativ im Trainer** über das Zwift-Protokoll (KICKR CORE Zwift One, KICKR CORE 2, Zwift Hub). Bei Trainern ohne dieses Protokoll wird der Gang über eine angepasste Steigung simuliert.
+
+## Browser
+
+| Gerät | Browser |
+| --- | --- |
+| iPad / iPhone | **Bluefy** (App Store). Safari und Chrome auf iOS können kein Bluetooth. |
+| Mac | **Chrome** (oder Edge). Safari kann kein Web Bluetooth. |
+
+Web Bluetooth braucht HTTPS, daher Hosting über GitHub Pages. Updates: Seite neu laden.
+
+## Benutzung
+
+1. Zwift-App, Wahoo-App usw. schließen, damit sie den Trainer nicht blockieren.
+2. **Trainer verbinden** antippen und den KICKR / Zwift Hub auswählen.
+3. Eine Taste am Click drücken (weckt ihn auf), dann **Schalter verbinden** und „Zwift Click“ auswählen.
+4. Losfahren. „Letzte Taste“ unten zeigt, ob die Tasten ankommen.
+
+### Tasten
+
+| Taste | Steigungsmodus | ERG |
+| --- | --- | --- |
+| Click `+` (rechts) | schwerer schalten | +10 W |
+| Click `−` (links) | leichter schalten | −10 W |
+| Click v2 `B` | leichter schalten | −10 W |
+| Click v2 `Y` / `A` | Steigung + / − | Watt + / − |
+| Click v2 `Z` | zu ERG wechseln | zu Steigung wechseln |
+| Tastatur ↑ / ↓ | Gang | Watt |
+| Tastatur + / − | Steigung | Watt |
+| Tastatur E | Modus wechseln | |
+
+### Zwift Click v2: linker Puck
+
+Der linke Puck des Click v2 hört laut Community-Berichten nach ca. einer Minute auf, Tasten zu senden, wenn er nicht kürzlich in der Zwift-App benutzt wurde. Der rechte Puck ist davon nicht betroffen. Deshalb schaltet `B` auf dem rechten Puck ebenfalls leichter, so dass der rechte Puck allein reicht.
+
+## Einstellungen (⚙︎)
+
+- Fahrer- und Radgewicht (für Geschwindigkeit und Trainer-Physik)
+- Schaltung: automatisch / nativ / simuliert
+- echte Übersetzung am Trainer (nur für den simulierten Modus wichtig, Standard 34/14)
+
+## Entwicklung
+
+```
+python3 -m http.server 8000     # dann http://localhost:8000/?demo
+node --test tests/protocol.test.mjs
+```
+
+`?demo` startet einen simulierten Trainer ohne Hardware. Das **Protokoll** unten auf der Seite zeigt alle Bluetooth-Befehle, hilfreich bei Problemen.
+
+## Protokoll-Quellen
+
+- FTMS: Bluetooth SIG Fitness Machine Service
+- Zwift Click/Ride Tasten und Zwift-Trainerbefehle: reverse engineering von [makinolo](https://www.makinolo.com), [qdomyos-zwift](https://github.com/cagnulein/qdomyos-zwift), [OpenBikeControl](https://github.com/OpenBikeControl/bikecontrol)
