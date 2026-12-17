@@ -2,18 +2,18 @@ import {
   UUID, RIDE_ON, ftms, zwiftHub, parseIndoorBikeData, describeFtmsResponse,
   decodeZwiftNotification, DEFAULT_BINDINGS, BTN_LABEL, GEAR_RATIOS, DEFAULT_GEAR,
   equivalentGrade, stepSpeed,
-} from './protocol.js?v=1.2.0';
+} from './protocol.js?v=1.2.1';
 import {
   ride, rideGrade, rideAdvance, initMap, loadPreset, restoreRoute, loadGpxFile, restartRoute,
   startDrawing, finishDrawing, cancelDrawing, setRouteStatus, drawProfile, PRESETS,
   setRoamProfile, pickStartOnMap,
-} from './ride.js?v=1.2.0';
-import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt } from './roam.js?v=1.2.0';
-import { positionAt } from './route.js?v=1.2.0';
-import { buildTcx, saveFile } from './export.js?v=1.2.0';
-import { BTN } from './protocol.js?v=1.2.0';
+} from './ride.js?v=1.2.1';
+import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt } from './roam.js?v=1.2.1';
+import { positionAt } from './route.js?v=1.2.1';
+import { buildTcx, saveFile } from './export.js?v=1.2.1';
+import { BTN } from './protocol.js?v=1.2.1';
 
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -470,7 +470,7 @@ function renderRouteInfo() {
   renderRoamHud();
   if (ride.roam) {
     const road = roadNameAt(ride.dist);
-    $('rInfo').textContent = `Freie Fahrt · ${fmt1(ride.dist / 1000)} km${road ? ' · ' + road : ''}`;
+    $('rInfo').textContent = `Erkunden · ${fmt1(ride.dist / 1000)} km${road ? ' · ' + road : ''}`;
     return;
   }
   const left = Math.max(0, p.total - ride.dist);
@@ -614,7 +614,7 @@ async function beginRoam(p) {
     setRouteStatus('');
     sentGrade = null;
     renderRouteInfo(); drawProfile(); applyResistance(true);
-    log('Freie Fahrt gestartet');
+    log('Erkunden gestartet');
   } catch (e) { log('Freie Fahrt:', e.message); setRouteStatus(e.message); }
 }
 

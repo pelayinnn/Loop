@@ -32,7 +32,7 @@
       <div class="route-bar">
         <select id="routeSelect" aria-label="Strecke">
           <option value="">Strecke wählen…</option>
-          <optgroup label="Freie Fahrt (an Kreuzungen abbiegen)">
+          <optgroup label="Erkunden (an Kreuzungen selbst abbiegen)">
             <option value="roam-tap">Startpunkt auf der Karte antippen</option>
             <option value="roam-geo">Ab meinem Standort</option>
             <option value="roam-alpe">Ab Bourg-d'Oisans (Alpen)</option>
@@ -81,7 +81,7 @@
 
     <section class="modes">
       <button id="modeRoute" class="mode">Strecke</button>
-      <button id="modeSim" class="mode active">Freie Fahrt</button>
+      <button id="modeSim" class="mode active">Manuell</button>
       <button id="modeErg" class="mode">ERG</button>
     </section>
 
@@ -150,13 +150,13 @@
       </fieldset>
       <label>ERG-Schritt (W) <input id="sErgStep" type="number" min="1" max="50"></label>
       <label>Steigungs-Schritt (%) <input id="sGradeStep" type="number" min="0.1" max="5" step="0.1"></label>
-      <p class="muted small">Freie Fahrt: Click v2 Z = links, Y = geradeaus, A = rechts (Tastatur ← / → abbiegen, G geradeaus, U umdrehen). Ohne Wahl geht es geradeaus bzw. der Straße nach.</p>
+      <p class="muted small">Erkunden: Click v2 Z = links, Y = geradeaus, A = rechts (Tastatur ← / → abbiegen, G geradeaus, U umdrehen). Ohne Wahl geht es geradeaus bzw. der Straße nach.</p>
       <p class="muted small">Tasten: Click „+“ schwerer, „−“ leichter. Click v2: B leichter, Y/A Steigung bzw. Watt ±, Z wechselt ERG ↔ Steigung. Tastatur: ↑/↓ Gang, +/− Wert, E Modus.</p>
       <p class="muted small">Version <span id="version"></span></p>
       <div class="actions"><button value="ok" class="primary">Fertig</button></div>
     </form>
   </dialog>
 
-  <script type="module" src="js/app.js?v=1.2.0"></script>
+  <script type="module" src="js/app.js?v=1.2.1"></script>
 </body>
 </html>

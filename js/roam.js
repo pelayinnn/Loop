@@ -1,6 +1,6 @@
 // Freie Fahrt: an einem Punkt starten und an jeder Kreuzung links / geradeaus / rechts wählen.
 // Straßennetz kommt live aus OpenStreetMap (Overpass API).
-import { haversine, bearing, resample, fetchElevations, buildProfile } from './route.js?v=1.2.0';
+import { haversine, bearing, resample, fetchElevations, buildProfile } from './route.js?v=1.2.1';
 
 const OVERPASS = [
   'https://overpass-api.de/api/interpreter',

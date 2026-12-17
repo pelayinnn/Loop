@@ -1,5 +1,5 @@
 // 3D-Karte (MapLibre + OpenStreetMap/OpenFreeMap) und Fahrt entlang einer Strecke.
-import { PRESETS, ELEVATION_TILES, fetchRoute, profileFromCoords, positionAt, parseGpx } from './route.js?v=1.2.0';
+import { PRESETS, ELEVATION_TILES, fetchRoute, profileFromCoords, positionAt, parseGpx } from './route.js?v=1.2.1';
 
 const $ = (id) => document.getElementById(id);
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
@@ -300,7 +300,7 @@ export { PRESETS };
 export function setRoamProfile(profile, { start = false } = {}) {
   ride.profile = profile;
   ride.roam = true;
-  ride.name = 'Freie Fahrt';
+  ride.name = 'Erkunden';
   ride.finished = false;
   if (start) { ride.dist = 0; ride.smoothBearing = null; }
   showRouteOnMap(start ? 'start' : false);
