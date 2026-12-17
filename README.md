@@ -77,3 +77,9 @@ Bei jeder Änderung die Versionsnummer in `index.html`, `js/app.js` und `js/ride
 - **Meine Aktivitäten**: Liste, Details mit Strecke, Kennzahlen (inkl. Normalized Power), Leistungs-/Höhenkurve, TCX-Export für Strava, Löschen. **Sicherung** exportiert/importiert die Aktivitäten des aktiven Profils als JSON.
 - **Profile** (Button mit dem Namen oben): eigene Einstellungen und eigener Verlauf je Person auf demselben Gerät. Kein Passwortschutz.
 - **Rückblick:** Nach „Beenden“ (und im Verlauf über „Rückblick abspielen“) fliegt die Kamera in ca. 7–12 s über die gefahrene Strecke, die Zahlen zählen mit (`js/replay.js`). Ohne 3D-Karte wird die Strecke als Linie gezeichnet.
+
+## Cloud-Sync (Supabase)
+
+- Projekt `Loop` (Ref `iicwmalcpacckjycveyy`), Tabelle `public.activities` mit Row Level Security: jeder Nutzer sieht nur seine eigenen Zeilen (`docs/supabase.sql`).
+- `js/cloud.js` spricht Auth und REST direkt per `fetch` an (kein SDK). Im Code stehen nur URL und **Publishable Key**, die für den Browser gedacht sind. Der Secret/Service-Role-Key gehört nie in die App.
+- Unter „Meine Aktivitäten“ → **Anmelden** (oder **Konto erstellen**). Die Anmeldung gilt pro Profil. Synchronisiert wird beim Öffnen des Verlaufs, nach dem Speichern und Löschen, beim App-Start und wenn das Gerät wieder online ist. Löschungen werden als `deleted = true` markiert, damit andere Geräte sie mitbekommen.

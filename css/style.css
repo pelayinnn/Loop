@@ -171,3 +171,7 @@ dialog input[type=text] { max-width: 70%; flex: 1; }
 .replay-chart { position: absolute; left: 16px; right: 16px; bottom: 76px; width: calc(100% - 32px); height: 120px; background: rgba(10,14,20,.6); border-radius: 12px; }
 .replay-btns { position: absolute; left: 0; right: 0; bottom: 18px; display: flex; gap: 12px; justify-content: center; }
 .replay.no-route .replay-stats { bottom: auto; top: 30%; }
+.cloud-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--card2); border-radius: 12px; padding: 10px 12px; margin: 10px 0; }
+.cloud-bar > span { flex: 1; min-width: 180px; }
+#cloudMsg { min-height: 1em; color: #ffd166; }
+dialog input[type=email], dialog input[type=password] { flex: 1; max-width: 70%; }

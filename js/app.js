@@ -2,22 +2,23 @@ import {
   UUID, RIDE_ON, ftms, zwiftHub, parseIndoorBikeData, describeFtmsResponse,
   decodeZwiftNotification, DEFAULT_BINDINGS, BTN_LABEL, GEAR_RATIOS, DEFAULT_GEAR,
   equivalentGrade, stepSpeed,
-} from './protocol.js?v=1.7.0';
+} from './protocol.js?v=1.8.0';
 import {
   ride, rideGrade, rideAdvance, initMap, loadPreset, restoreRoute, loadGpxFile, restartRoute,
   startDrawing, finishDrawing, cancelDrawing, setRouteStatus, drawProfile, PRESETS,
   setRoamProfile, pickStartOnMap, clearRoute, undoDrawPoint,
-} from './ride.js?v=1.7.0';
-import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.7.0';
-import { positionAt } from './route.js?v=1.7.0';
-import { buildTcx, saveFile } from './export.js?v=1.7.0';
-import { randomPlace } from './places.js?v=1.7.0';
-import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.7.0';
-import { playReplay } from './replay.js?v=1.7.0';
-import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.7.0';
-import { BTN } from './protocol.js?v=1.7.0';
+} from './ride.js?v=1.8.0';
+import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.8.0';
+import { positionAt } from './route.js?v=1.8.0';
+import { buildTcx, saveFile } from './export.js?v=1.8.0';
+import { randomPlace } from './places.js?v=1.8.0';
+import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.8.0';
+import { getSession, signIn, signUp, signOut, sync as cloudSync, markDeleted } from './cloud.js?v=1.8.0';
+import { playReplay } from './replay.js?v=1.8.0';
+import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.8.0';
+import { BTN } from './protocol.js?v=1.8.0';
 
-const VERSION = '1.7.0';
+const VERSION = '1.8.0';
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -641,6 +642,7 @@ async function finishSave() {
     $('endDlg').close();
     resetActivity(); renderActivity();
     alertBanner(`Gespeichert: „${escHtml(a.name)}“ – unter „Meine Aktivitäten“.`);
+    syncNow(true);
   } catch (e) { log('Speichern:', e.message); alert('Speichern fehlgeschlagen: ' + e.message); }
 }
 function finishDelete() {
@@ -714,6 +716,63 @@ async function profDelete() {
 }
 
 // ---------------------------------------------------------------------------
+// Cloud-Sync
+// ---------------------------------------------------------------------------
+const cloudStore = {
+  list: () => listActivities(profile.id, firstProfileId),
+  save: (a) => saveActivity({ ...a, profileId: profile.id }),
+  remove: (id) => deleteActivity(id),
+};
+let syncing = false;
+let syncMsg = '';
+async function syncNow(silent) {
+  if (syncing || !getSession(profile.id)) return;
+  syncing = true; syncMsg = 'Synchronisiere…'; renderCloudBar();
+  try {
+    const r = await cloudSync(profile.id, cloudStore);
+    syncMsg = `Synchronisiert ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`
+      + (r.up || r.down || r.removed ? ` (${r.up} hoch, ${r.down} runter${r.removed ? `, ${r.removed} gelöscht` : ''})` : '');
+    if ((r.down || r.removed) && $('historyDlg').open && !$('histList').classList.contains('hidden')) renderHistoryList();
+  } catch (e) {
+    syncMsg = navigator.onLine === false ? 'Offline – wird später synchronisiert.' : 'Sync-Fehler: ' + e.message;
+    log('Sync:', e.message);
+    if (!silent) alertBanner(escHtml(syncMsg));
+  } finally { syncing = false; renderCloudBar(); }
+}
+function renderCloudBar() {
+  const el = $('cloudBar'); if (!el) return;
+  const s = getSession(profile.id);
+  if (!s) {
+    el.innerHTML = '<span class="muted small">Nur auf diesem Gerät gespeichert. Mit Konto auf allen Geräten verfügbar.</span><button id="cloudLogin" class="ghost">Anmelden</button>';
+    $('cloudLogin').onclick = () => { $('cloudMsg').textContent = ''; $('cloudDlg').showModal(); };
+    return;
+  }
+  el.innerHTML = `<span class="small">Konto: <b>${escHtml(s.user?.email || '')}</b><br><span class="muted">${escHtml(syncMsg || 'Bereit')}</span></span>`
+    + '<button id="cloudSyncBtn" class="ghost">Jetzt synchronisieren</button><button id="cloudLogout" class="ghost">Abmelden</button>';
+  $('cloudSyncBtn').disabled = syncing;
+  $('cloudSyncBtn').onclick = () => syncNow(false);
+  $('cloudLogout').onclick = async () => {
+    if (!confirm('Abmelden? Deine Aktivitäten bleiben auf diesem Gerät und in der Cloud gespeichert.')) return;
+    await signOut(profile.id); syncMsg = ''; renderCloudBar();
+  };
+}
+async function cloudAuth(kind) {
+  const email = $('cloudEmail').value.trim(); const pw = $('cloudPw').value;
+  const msg = $('cloudMsg');
+  if (!email || pw.length < 6) { msg.textContent = 'Bitte E-Mail und ein Passwort mit mindestens 6 Zeichen eingeben.'; return; }
+  msg.textContent = kind === 'up' ? 'Erstelle Konto…' : 'Melde an…';
+  try {
+    if (kind === 'up') {
+      const r = await signUp(profile.id, email, pw);
+      if (r.confirm) { msg.textContent = 'Fast fertig: Bitte den Link in der Bestätigungs-Mail anklicken und dann hier „Anmelden“ drücken.'; return; }
+    } else await signIn(profile.id, email, pw);
+    $('cloudPw').value = '';
+    $('cloudDlg').close();
+    renderCloudBar(); await syncNow(false); renderHistoryList();
+  } catch (e) { msg.textContent = e.message; }
+}
+
+// ---------------------------------------------------------------------------
 // Verlauf
 // ---------------------------------------------------------------------------
 const escHtml = (t) => String(t).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
@@ -731,7 +790,9 @@ async function openHistory() {
   $('histDetail').classList.add('hidden'); $('histList').classList.remove('hidden');
   $('histTitle').textContent = profiles.list.length > 1 ? `Aktivitäten von ${profile.name}` : 'Meine Aktivitäten';
   $('historyDlg').showModal();
+  renderCloudBar();
   await renderHistoryList();
+  if (getSession(profile.id)) syncNow(true);
 }
 async function renderHistoryList() {
   const el = $('histItems');
@@ -755,7 +816,7 @@ async function openDetail(id) {
   const d = new Date(a.start);
   $('detTitle').textContent = a.name;
   $('detMeta').textContent = `${d.toLocaleString('de-DE')}${a.place ? ' · ' + a.place : ''}${a.startLngLat ? ` · Start ${a.startLngLat[1].toFixed(5)}, ${a.startLngLat[0].toFixed(5)}` : ''}`;
-  $('detSummary').innerHTML = summaryHtml(a.summary || summarize(a.samples));
+  $('detSummary').innerHTML = summaryHtml({ ...summarize(a.samples), ...(a.summary || {}) });
   drawTrackSvg($('detMap'), a.samples);
   drawDetailChart($('detChart'), a.samples);
 }
@@ -808,7 +869,9 @@ async function exportDetailTcx() {
 }
 async function deleteDetail() {
   if (!detailId || !confirm('Diese Aktivität endgültig löschen?')) return;
+  await markDeleted(profile.id, detailId);
   await deleteActivity(detailId); detailId = null;
+  syncNow(true);
   $('histDetail').classList.add('hidden'); $('histList').classList.remove('hidden');
   renderHistoryList();
 }
@@ -1090,7 +1153,7 @@ function initUi() {
   $('detReplay').onclick = async () => {
     const a = await getActivity(detailId); if (!a) return;
     $('historyDlg').close();
-    try { await playReplay({ name: a.name, samples: a.samples, summary: a.summary || summarize(a.samples) }); } catch (e) { log('Rückblick:', e.message); }
+    try { await playReplay({ name: a.name, samples: a.samples, summary: { ...summarize(a.samples), ...(a.summary || {}) } }); } catch (e) { log('Rückblick:', e.message); }
     $('historyDlg').showModal();
   };
   $('detDelete').onclick = deleteDetail;
@@ -1101,6 +1164,11 @@ function initUi() {
   renderProfileBtn();
   $('btnProfile').onclick = openProfiles;
   $('profAdd').onclick = profAdd;
+  $('cloudForm').addEventListener('submit', (e) => { e.preventDefault(); cloudAuth('in'); });
+  $('cloudSignUp').onclick = () => cloudAuth('up');
+  $('cloudCancel').onclick = () => $('cloudDlg').close();
+  if (getSession(profile.id)) setTimeout(() => syncNow(true), 3000);
+  window.addEventListener('online', () => syncNow(true));
   $('profRename').onclick = profRename;
   $('profDelete').onclick = profDelete;
   $('profClose').onclick = () => $('profDlg').close();

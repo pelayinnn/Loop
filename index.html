@@ -151,7 +151,7 @@
   <dialog id="historyDlg" class="wide">
     <div id="histList">
       <div class="dlg-head"><h2 id="histTitle">Meine Aktivitäten</h2><button id="histClose" class="ghost">Schließen</button></div>
-      <p class="muted small">Gespeichert nur in diesem Browser auf diesem Gerät. Niemand sonst sieht sie.</p>
+      <div id="cloudBar" class="cloud-bar"></div>
       <div id="histItems"></div>
       <div class="dlg-btns">
         <button id="backupExport" class="ghost">Sicherung exportieren</button>
@@ -171,6 +171,21 @@
         <button id="detTcx" class="primary">Für Strava speichern (TCX)</button>
       </div>
     </div>
+  </dialog>
+
+  <dialog id="cloudDlg">
+    <h2>Mit Konto synchronisieren</h2>
+    <p class="muted small">Mit einem Konto siehst du deine Aktivitäten auf allen Geräten. Nur du siehst sie.</p>
+    <form id="cloudForm" method="dialog">
+      <label>E-Mail <input id="cloudEmail" type="email" autocomplete="username" required></label>
+      <label>Passwort <input id="cloudPw" type="password" autocomplete="current-password" minlength="6" required></label>
+      <p id="cloudMsg" class="small"></p>
+      <div class="dlg-btns">
+        <button type="button" id="cloudCancel" class="ghost">Abbrechen</button>
+        <button type="button" id="cloudSignUp" class="ghost">Konto erstellen</button>
+        <button type="submit" id="cloudSignIn" class="primary">Anmelden</button>
+      </div>
+    </form>
   </dialog>
 
   <dialog id="profDlg">
@@ -211,6 +226,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="js/app.js?v=1.7.0"></script>
+  <script type="module" src="js/app.js?v=1.8.0"></script>
 </body>
 </html>
