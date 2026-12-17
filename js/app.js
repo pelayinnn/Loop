@@ -2,19 +2,19 @@ import {
   UUID, RIDE_ON, ftms, zwiftHub, parseIndoorBikeData, describeFtmsResponse,
   decodeZwiftNotification, DEFAULT_BINDINGS, BTN_LABEL, GEAR_RATIOS, DEFAULT_GEAR,
   equivalentGrade, stepSpeed,
-} from './protocol.js?v=1.4.0';
+} from './protocol.js?v=1.4.1';
 import {
   ride, rideGrade, rideAdvance, initMap, loadPreset, restoreRoute, loadGpxFile, restartRoute,
   startDrawing, finishDrawing, cancelDrawing, setRouteStatus, drawProfile, PRESETS,
   setRoamProfile, pickStartOnMap, clearRoute, undoDrawPoint,
-} from './ride.js?v=1.4.0';
-import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.4.0';
-import { positionAt } from './route.js?v=1.4.0';
-import { buildTcx, saveFile } from './export.js?v=1.4.0';
-import { randomPlace } from './places.js?v=1.4.0';
-import { BTN } from './protocol.js?v=1.4.0';
+} from './ride.js?v=1.4.1';
+import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.4.1';
+import { positionAt } from './route.js?v=1.4.1';
+import { buildTcx, saveFile } from './export.js?v=1.4.1';
+import { randomPlace } from './places.js?v=1.4.1';
+import { BTN } from './protocol.js?v=1.4.1';
 
-const VERSION = '1.4.0';
+const VERSION = '1.4.1';
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -824,6 +824,7 @@ function initUi() {
         (e) => setRouteStatus('Standort nicht verfügbar: ' + e.message), { timeout: 15000 });
       return;
     }
+    if (v === 'roam-gijon') return beginRoam([-5.655350, 43.540904]);
     if (v === 'roam-alpe') return beginRoam([6.0335, 45.0563]);
     if (v === 'roam-random') return beginRandomRoam();
     stopRoam();

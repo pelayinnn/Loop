@@ -1,7 +1,7 @@
 // Freie Fahrt: an einem Punkt starten und an jeder Kreuzung links / geradeaus / rechts wählen.
 // Straßennetz kommt live aus OpenStreetMap (Overpass API).
-import { haversine, bearing, resample, fetchElevations, buildProfile } from './route.js?v=1.4.0';
-import { decodeLayer } from './mvt.js?v=1.4.0';
+import { haversine, bearing, resample, fetchElevations, buildProfile } from './route.js?v=1.4.1';
+import { decodeLayer } from './mvt.js?v=1.4.1';
 
 // Straßen aus denselben Vektorkacheln wie die Karte (OpenFreeMap, Zoom 14) – schneller CDN, kein Überlastungsproblem.
 const TILEJSON = 'https://tiles.openfreemap.org/planet';
