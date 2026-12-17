@@ -2,24 +2,24 @@ import {
   UUID, RIDE_ON, ftms, zwiftHub, parseIndoorBikeData, describeFtmsResponse,
   decodeZwiftNotification, DEFAULT_BINDINGS, BTN_LABEL, GEAR_RATIOS, DEFAULT_GEAR,
   equivalentGrade, stepSpeed,
-} from './protocol.js?v=1.8.2';
+} from './protocol.js?v=1.8.3';
 import {
   ride, rideGrade, rideAdvance, initMap, loadPreset, restoreRoute, loadGpxFile, restartRoute,
   startDrawing, finishDrawing, cancelDrawing, setRouteStatus, drawProfile, PRESETS,
   setRoamProfile, pickStartOnMap, clearRoute, undoDrawPoint,
-} from './ride.js?v=1.8.2';
-import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.8.2';
-import { positionAt } from './route.js?v=1.8.2';
-import { buildTcx, saveFile } from './export.js?v=1.8.2';
-import { randomPlace } from './places.js?v=1.8.2';
-import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.8.2';
-import { getSession, signIn, signUp, signOut, sync as cloudSync, markDeleted } from './cloud.js?v=1.8.2';
-import { every } from './ticker.js?v=1.8.2';
-import { playReplay } from './replay.js?v=1.8.2';
-import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.8.2';
-import { BTN } from './protocol.js?v=1.8.2';
+} from './ride.js?v=1.8.3';
+import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.8.3';
+import { positionAt } from './route.js?v=1.8.3';
+import { buildTcx, saveFile } from './export.js?v=1.8.3';
+import { randomPlace } from './places.js?v=1.8.3';
+import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.8.3';
+import { getSession, signIn, signUp, signOut, sync as cloudSync, markDeleted } from './cloud.js?v=1.8.3';
+import { every } from './ticker.js?v=1.8.3';
+import { playReplay } from './replay.js?v=1.8.3';
+import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.8.3';
+import { BTN } from './protocol.js?v=1.8.3';
 
-const VERSION = '1.8.2';
+const VERSION = '1.8.3';
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -191,7 +191,34 @@ async function setupTrainer() {
   applyResistance(true);
 }
 
+// Warnton bei Verbindungsabbruch (der KICKR selbst hat keinen Lautsprecher)
+let audioCtx = null;
+function unlockAudio() {
+  try {
+    audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  } catch { /* kein Audio */ }
+}
+document.addEventListener('pointerdown', unlockAudio, { capture: true });
+function alarm(what) {
+  alertBanner(`<b>${what} getrennt!</b> Ich versuche, neu zu verbinden.`);
+  try {
+    unlockAudio(); if (!audioCtx) return;
+    const t0 = audioCtx.currentTime;
+    for (let i = 0; i < 3; i++) {
+      for (const [f, dt] of [[880, 0], [660, 0.18]]) {
+        const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+        o.type = 'square'; o.frequency.value = f;
+        const st = t0 + i * 0.6 + dt;
+        g.gain.setValueAtTime(0.0001, st); g.gain.exponentialRampToValueAtTime(0.25, st + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, st + 0.16);
+        o.connect(g).connect(audioCtx.destination); o.start(st); o.stop(st + 0.18);
+      }
+    }
+  } catch { /* egal */ }
+}
+
 function onTrainerDisconnected() {
+  if (trainer.wantConnected) alarm('Trainer');
   setDevStatus('btnTrainer', 'error', 'Trainer getrennt');
   log('Trainer getrennt');
   trainer.hasControl = false;
@@ -326,6 +353,7 @@ async function connectClick() {
     controllers.set(device.id, c);
     device.addEventListener('gattserverdisconnected', () => {
       log('Schalter getrennt:', device.name);
+      if (c.want) alarm('Schalter');
       updateClickStatus();
       if (c.want) reconnect(device, () => setupClick(c), 'btnClick');
     });
@@ -510,6 +538,7 @@ async function connectHr() {
     };
     device.addEventListener('gattserverdisconnected', () => {
       state.hrFromStrap = false;
+      alarm('Pulsgurt');
       setDevStatus('btnHr', 'error', 'Puls getrennt');
       reconnect(device, setup, 'btnHr');
     });
