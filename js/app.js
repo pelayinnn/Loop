@@ -2,24 +2,24 @@ import {
   UUID, RIDE_ON, ftms, zwiftHub, parseIndoorBikeData, describeFtmsResponse,
   decodeZwiftNotification, DEFAULT_BINDINGS, BTN_LABEL, GEAR_RATIOS, DEFAULT_GEAR,
   equivalentGrade, stepSpeed,
-} from './protocol.js?v=1.8.4';
+} from './protocol.js?v=1.8.5';
 import {
   ride, rideGrade, rideAdvance, initMap, loadPreset, restoreRoute, loadGpxFile, restartRoute,
   startDrawing, finishDrawing, cancelDrawing, setRouteStatus, drawProfile, PRESETS,
   setRoamProfile, pickStartOnMap, clearRoute, undoDrawPoint,
-} from './ride.js?v=1.8.4';
-import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.8.4';
-import { positionAt } from './route.js?v=1.8.4';
-import { buildTcx, saveFile } from './export.js?v=1.8.4';
-import { randomPlace } from './places.js?v=1.8.4';
-import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.8.4';
-import { getSession, signIn, signUp, signOut, sync as cloudSync, markDeleted } from './cloud.js?v=1.8.4';
-import { every } from './ticker.js?v=1.8.4';
-import { playReplay } from './replay.js?v=1.8.4';
-import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.8.4';
-import { BTN } from './protocol.js?v=1.8.4';
+} from './ride.js?v=1.8.5';
+import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.8.5';
+import { positionAt } from './route.js?v=1.8.5';
+import { buildTcx, saveFile } from './export.js?v=1.8.5';
+import { randomPlace } from './places.js?v=1.8.5';
+import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.8.5';
+import { getSession, signIn, signUp, signOut, sync as cloudSync, markDeleted } from './cloud.js?v=1.8.5';
+import { every } from './ticker.js?v=1.8.5';
+import { playReplay } from './replay.js?v=1.8.5';
+import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.8.5';
+import { BTN } from './protocol.js?v=1.8.5';
 
-const VERSION = '1.8.4';
+const VERSION = '1.8.5';
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -1113,6 +1113,7 @@ function startDemo() {
 // ---------------------------------------------------------------------------
 function initUi() {
   $('version').textContent = VERSION;
+  $('versionFoot').textContent = 'v' + VERSION;
   if (!navigator.bluetooth && !DEMO) $('noBt').classList.remove('hidden');
 
   $('btnTrainer').onclick = () => {

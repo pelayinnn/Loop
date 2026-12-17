@@ -1,6 +1,6 @@
 // Rückblick: ein paar Sekunden Flug über die gefahrene Strecke, Zahlen zählen mit.
-import { ensureMapLib, MAP_STYLE } from './ride.js?v=1.8.4';
-import { ELEVATION_TILES } from './route.js?v=1.8.4';
+import { ensureMapLib, MAP_STYLE } from './ride.js?v=1.8.5';
+import { ELEVATION_TILES } from './route.js?v=1.8.5';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n, d = 0) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
