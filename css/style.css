@@ -121,3 +121,10 @@ body.route-mode #gradeBox, body.route-mode #chart { display: none; }
   body.route-mode .metrics { grid-template-columns: repeat(4, 1fr); }
   body.route-mode .metric .val, body.route-mode .metric.big .val { font-size: 24px; }
 }
+.roam-hud { position: absolute; left: 50%; transform: translateX(-50%); bottom: 34px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.roam-next { background: rgba(14,17,22,.8); border-radius: 10px; padding: 4px 12px; font-size: 14px; }
+.roam-btns { display: flex; gap: 8px; }
+.turn { width: 64px; height: 56px; font-size: 30px; font-weight: 700; background: rgba(14,17,22,.75); color: #555c68; border: 2px solid transparent; }
+.turn.avail { color: #e8ecf2; }
+.turn.sel { background: var(--accent); color: #111; }
+.turn.small { width: 48px; font-size: 24px; color: #e8ecf2; }

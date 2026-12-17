@@ -1,5 +1,5 @@
 // 3D-Karte (MapLibre + OpenStreetMap/OpenFreeMap) und Fahrt entlang einer Strecke.
-import { PRESETS, ELEVATION_TILES, fetchRoute, profileFromCoords, positionAt, parseGpx } from './route.js?v=1.1.2';
+import { PRESETS, ELEVATION_TILES, fetchRoute, profileFromCoords, positionAt, parseGpx } from './route.js?v=1.2.0';
 
 const $ = (id) => document.getElementById(id);
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
@@ -35,9 +35,9 @@ export function rideAdvance(dt, vMs) {
   ride.dist += vMs * dt;
   if (ride.dist >= ride.profile.total) {
     ride.dist = ride.profile.total;
-    ride.finished = true;
+    if (!ride.roam) ride.finished = true; // Freie Fahrt: wartet, bis das nächste Stück geladen ist
   }
-  if (Math.random() < 0.05) localStorage.setItem('rideDist', String(Math.round(ride.dist)));
+  if (!ride.roam && Math.random() < 0.05) localStorage.setItem('rideDist', String(Math.round(ride.dist)));
 }
 
 // ---------------------------------------------------------------------------
@@ -106,8 +106,10 @@ export async function initMap() {
   });
 
   map.on('click', (e) => {
+    const p = [e.lngLat.lng, e.lngLat.lat];
+    if (ride.pickStart) { const cb = ride.pickStart; ride.pickStart = null; cb(p); return; }
     if (!ride.drawing) return;
-    addDrawPoint([e.lngLat.lng, e.lngLat.lat]);
+    addDrawPoint(p);
   });
 }
 
@@ -116,11 +118,13 @@ function firstSymbolLayer(map) {
 }
 const emptyLine = () => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: [] }, properties: {} });
 
-function showRouteOnMap(fit) {
+export function showRouteOnMap(fit) {
   const map = ride.map;
   if (!map || !ride.mapReady || !ride.profile) return;
   map.getSource('route').setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: ride.profile.points }, properties: {} });
-  if (fit) {
+  if (fit === 'start') {
+    map.jumpTo({ center: ride.profile.points[0], zoom: 16, pitch: 60 });
+  } else if (fit) {
     const b = new window.maplibregl.LngLatBounds();
     ride.profile.points.forEach((p) => b.extend(p));
     map.fitBounds(b, { padding: 40, pitch: 45, duration: 0 });
@@ -136,7 +140,7 @@ let lastDoneUpdate = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const map = ride.map;
-  if (!map || !ride.profile || ride.drawing || document.hidden) return;
+  if (!map || !ride.profile || ride.drawing || ride.pickStart || document.hidden) return;
   if ($('map').offsetParent === null) return; // nicht sichtbar
   // zwischen den Simulationstakten weiterrechnen, damit es flüssig wirkt
   const extra = ride.finished ? 0 : ride.vMs * Math.min(0.3, (now - ride.lastAdvance) / 1000);
@@ -171,13 +175,17 @@ export function drawProfile() {
   const ctx = c.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  const min = Math.min(...p.ele); const max = Math.max(...p.ele);
+  // Freie Fahrt: nur die letzten 2 km bis zur nächsten Kreuzung zeigen
+  const d0 = ride.roam ? Math.max(0, ride.dist - 2000) : 0;
+  const i0 = Math.max(0, p.dist.findIndex((d) => d >= d0));
+  const eles = p.ele.slice(i0);
+  const min = Math.min(...eles); const max = Math.max(...eles);
   const span = Math.max(50, max - min);
-  const X = (d) => (d / p.total) * w;
+  const X = (d) => ((d - d0) / Math.max(1, p.total - d0)) * w;
   const Y = (e) => h - 4 - ((e - min) / span) * (h - 12);
-  const step = Math.max(1, Math.floor(p.dist.length / w));
+  const step = Math.max(1, Math.floor((p.dist.length - i0) / w));
   ctx.beginPath(); ctx.moveTo(0, h);
-  for (let i = 0; i < p.dist.length; i += step) ctx.lineTo(X(p.dist[i]), Y(p.ele[i]));
+  for (let i = i0; i < p.dist.length; i += step) ctx.lineTo(X(p.dist[i]), Y(p.ele[i]));
   ctx.lineTo(w, h); ctx.closePath();
   ctx.fillStyle = 'rgba(138,148,166,0.35)'; ctx.fill();
   // gefahrener Teil
@@ -196,6 +204,7 @@ export async function loadCoords(coords, name, { keepDist = false } = {}) {
   const profile = await profileFromCoords(coords, (f) => setRouteStatus(`Lade Höhendaten… ${Math.round(f * 100)} %`));
   ride.profile = profile;
   ride.name = name;
+  ride.roam = false;
   ride.finished = false;
   ride.smoothBearing = null;
   if (!keepDist) ride.dist = 0;
@@ -286,3 +295,19 @@ export function setRouteStatus(t) {
 }
 
 export { PRESETS };
+
+/** Profil der Freien Fahrt setzen (wird beim Abbiegen verlängert; Distanz bleibt) */
+export function setRoamProfile(profile, { start = false } = {}) {
+  ride.profile = profile;
+  ride.roam = true;
+  ride.name = 'Freie Fahrt';
+  ride.finished = false;
+  if (start) { ride.dist = 0; ride.smoothBearing = null; }
+  showRouteOnMap(start ? 'start' : false);
+  lastDoneUpdate = 0;
+}
+
+export function pickStartOnMap(cb) {
+  ride.pickStart = cb;
+  ride.map?.easeTo({ pitch: 0, bearing: 0, zoom: Math.max(ride.map.getZoom(), 13), padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 600 });
+}

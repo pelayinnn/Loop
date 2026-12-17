@@ -32,6 +32,12 @@
       <div class="route-bar">
         <select id="routeSelect" aria-label="Strecke">
           <option value="">Strecke wählen…</option>
+          <optgroup label="Freie Fahrt (an Kreuzungen abbiegen)">
+            <option value="roam-tap">Startpunkt auf der Karte antippen</option>
+            <option value="roam-geo">Ab meinem Standort</option>
+            <option value="roam-alpe">Ab Bourg-d'Oisans (Alpen)</option>
+            <option value="roam-oviedo">Ab Oviedo (Asturien)</option>
+          </optgroup>
           <optgroup id="presetGroup" label="Bekannte Anstiege"></optgroup>
           <optgroup label="Eigene">
             <option value="draw">Auf der Karte zeichnen</option>
@@ -50,6 +56,15 @@
           <div id="rInfo" class="r-info">Keine Strecke</div>
         </div>
         <div id="routeStatus" class="route-status hidden"></div>
+        <div id="roamHud" class="roam-hud hidden">
+          <div id="roamNext" class="roam-next">Kreuzung in – m</div>
+          <div class="roam-btns">
+            <button id="turnLeft" class="turn">↰</button>
+            <button id="turnStraight" class="turn">↑</button>
+            <button id="turnRight" class="turn">↱</button>
+            <button id="turnBack" class="turn small">↶</button>
+          </div>
+        </div>
       </div>
       <canvas id="profile"></canvas>
     </section>
@@ -109,6 +124,7 @@
 
     <section class="footer-row">
       <span id="lastKey" class="muted">Letzte Taste: –</span>
+      <button id="btnExport" class="ghost">Für Strava speichern</button>
       <button id="btnLap" class="ghost">Fahrt zurücksetzen</button>
       <button id="btnLog" class="ghost">Protokoll</button>
     </section>
@@ -134,12 +150,13 @@
       </fieldset>
       <label>ERG-Schritt (W) <input id="sErgStep" type="number" min="1" max="50"></label>
       <label>Steigungs-Schritt (%) <input id="sGradeStep" type="number" min="0.1" max="5" step="0.1"></label>
+      <p class="muted small">Freie Fahrt: Click v2 Z = links, Y = geradeaus, A = rechts (Tastatur ← / → abbiegen, G geradeaus, U umdrehen). Ohne Wahl geht es geradeaus bzw. der Straße nach.</p>
       <p class="muted small">Tasten: Click „+“ schwerer, „−“ leichter. Click v2: B leichter, Y/A Steigung bzw. Watt ±, Z wechselt ERG ↔ Steigung. Tastatur: ↑/↓ Gang, +/− Wert, E Modus.</p>
       <p class="muted small">Version <span id="version"></span></p>
       <div class="actions"><button value="ok" class="primary">Fertig</button></div>
     </form>
   </dialog>
 
-  <script type="module" src="js/app.js?v=1.1.2"></script>
+  <script type="module" src="js/app.js?v=1.2.0"></script>
 </body>
 </html>

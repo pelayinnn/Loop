@@ -139,6 +139,7 @@ async function loadTile(z, x, y) {
 }
 
 /** Höhe (m) für jeden Punkt aus Terrarium-Kacheln (Zoom 13, ~15 m Raster). */
+const tileCache = new Map(); // bleibt erhalten, damit Freie Fahrt schnell nachladen kann
 export async function fetchElevations(points, onProgress) {
   const cache = new Map();
   const needed = new Set();
@@ -149,7 +150,8 @@ export async function fetchElevations(points, onProgress) {
   let done = 0;
   await Promise.all([...needed].map(async (k) => {
     const [x, y] = k.split('/').map(Number);
-    cache.set(k, await loadTile(ZOOM, x, y));
+    if (!tileCache.has(k)) tileCache.set(k, loadTile(ZOOM, x, y).catch((e) => { tileCache.delete(k); throw e; }));
+    cache.set(k, await tileCache.get(k));
     onProgress?.(++done / needed.size);
   }));
   const sample = (tile, px, py) => {

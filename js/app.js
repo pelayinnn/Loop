@@ -2,13 +2,18 @@ import {
   UUID, RIDE_ON, ftms, zwiftHub, parseIndoorBikeData, describeFtmsResponse,
   decodeZwiftNotification, DEFAULT_BINDINGS, BTN_LABEL, GEAR_RATIOS, DEFAULT_GEAR,
   equivalentGrade, stepSpeed,
-} from './protocol.js?v=1.1.2';
+} from './protocol.js?v=1.2.0';
 import {
   ride, rideGrade, rideAdvance, initMap, loadPreset, restoreRoute, loadGpxFile, restartRoute,
   startDrawing, finishDrawing, cancelDrawing, setRouteStatus, drawProfile, PRESETS,
-} from './ride.js?v=1.1.2';
+  setRoamProfile, pickStartOnMap,
+} from './ride.js?v=1.2.0';
+import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt } from './roam.js?v=1.2.0';
+import { positionAt } from './route.js?v=1.2.0';
+import { buildTcx, saveFile } from './export.js?v=1.2.0';
+import { BTN } from './protocol.js?v=1.2.0';
 
-const VERSION = '1.1.2';
+const VERSION = '1.2.0';
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -369,6 +374,10 @@ function onClickData(c, bytes) {
   else if (r.kind === 'other') log('Schalter-Daten', hex(bytes).slice(0, 60));
 }
 
+const ROAM_BINDINGS = {
+  [String(BTN.Z)]: 'turnLeft', [String(BTN.Y)]: 'turnStraight', [String(BTN.A)]: 'turnRight',
+  [String(BTN.LEFT)]: 'turnLeft', [String(BTN.UP)]: 'turnStraight', [String(BTN.RIGHT)]: 'turnRight', [String(BTN.DOWN)]: 'uTurn',
+};
 const prevByKind = new Map();
 function handleKeys(src, pressed, kind) {
   // Flankenerkennung: nur neu gedrückte Tasten lösen Aktionen aus
@@ -378,7 +387,7 @@ function handleKeys(src, pressed, kind) {
     if (prev.has(k)) continue;
     const label = k === 'plus' ? '+' : k === 'minus' ? '−' : (BTN_LABEL[Number(k)] || k);
     $('lastKey').textContent = `Letzte Taste: ${label}`;
-    const action = DEFAULT_BINDINGS[k];
+    const action = (roam.active && state.mode === 'route' && ROAM_BINDINGS[k]) || DEFAULT_BINDINGS[k];
     log('Taste', label, '→', action || '(keine)');
     if (action) doAction(action);
   }
@@ -394,6 +403,10 @@ function doAction(action) {
     case 'shiftDown': return state.mode === 'erg' ? changeErg(-settings.ergStep) : shift(-1);
     case 'plus': return state.mode === 'erg' ? changeErg(settings.ergStep) : state.mode === 'sim' ? changeGrade(settings.gradeStep) : undefined;
     case 'minus': return state.mode === 'erg' ? changeErg(-settings.ergStep) : state.mode === 'sim' ? changeGrade(-settings.gradeStep) : undefined;
+    case 'turnLeft': return chooseTurn('left');
+    case 'turnRight': return chooseTurn('right');
+    case 'turnStraight': return chooseTurn('straight');
+    case 'uTurn': return chooseTurn('back');
     case 'toggleMode': return setMode(state.mode === 'erg' ? (lastRideMode || 'sim') : 'erg');
   }
 }
@@ -454,6 +467,12 @@ function renderRouteInfo() {
   $('rGrade').textContent = fmt1(effectiveGrade());
   const p = ride.profile;
   if (!p) { $('rInfo').textContent = 'Keine Strecke'; return; }
+  renderRoamHud();
+  if (ride.roam) {
+    const road = roadNameAt(ride.dist);
+    $('rInfo').textContent = `Freie Fahrt · ${fmt1(ride.dist / 1000)} km${road ? ' · ' + road : ''}`;
+    return;
+  }
   const left = Math.max(0, p.total - ride.dist);
   $('rInfo').textContent = ride.finished
     ? `${ride.name} · Ziel erreicht!`
@@ -520,8 +539,14 @@ setInterval(() => {
       sentGrade = g;
       applyResistance(false, true);
     }
+    if (roam.active && ride.profile && ride.profile.total - ride.dist <= 25 && !roam.busy) {
+      roamExtendIfNeeded(ride.dist, ride.profile.total)
+        .then((p) => { if (p) { setRoamProfile(p); drawProfile(); } })
+        .catch((e) => { log('Freie Fahrt:', e.message); setRouteStatus(e.message); });
+    }
     renderRouteInfo();
   }
+  recordSample(moving);
   secAcc += dt;
   if (secAcc >= 1) {
     secAcc -= 1;
@@ -531,6 +556,96 @@ setInterval(() => {
   }
   renderMetrics();
 }, 250);
+
+// ---------------------------------------------------------------------------
+// Aufzeichnung (1 Punkt pro Sekunde) für den Export
+// ---------------------------------------------------------------------------
+const track = JSON.parse(localStorage.getItem('track') || '[]');
+// Nach Neuladen weitermachen, wenn die letzte Aufzeichnung jünger als 2 h ist
+if (track.length && Date.now() - track[track.length - 1].t > 2 * 3600 * 1000) { track.length = 0; localStorage.removeItem('track'); }
+if (track.length) {
+  const l = track[track.length - 1];
+  state.distM = l.dist;
+  state.elapsed = track.length;
+  state.energyJ = track.reduce((a, x) => a + x.power, 0);
+  state.powerSamples = track.length;
+}
+let lastSampleT = 0;
+let lastSaveT = 0;
+function recordSample(moving) {
+  const now = Date.now();
+  if (!moving || now - lastSampleT < 1000) return;
+  lastSampleT = now;
+  const s = { t: now, dist: +state.distM.toFixed(1), power: Math.round(state.power), cad: Math.round(state.cadence), hr: state.hr || 0, speed: +state.vMs.toFixed(2) };
+  if (state.mode === 'route' && ride.profile) {
+    const pos = positionAt(ride.profile, ride.dist);
+    s.lon = +pos.lngLat[0].toFixed(7); s.lat = +pos.lngLat[1].toFixed(7); s.ele = +pos.ele.toFixed(1);
+  }
+  track.push(s);
+  if (now - lastSaveT > 30000) {
+    lastSaveT = now;
+    try { localStorage.setItem('track', JSON.stringify(track)); } catch { /* voll */ }
+  }
+}
+
+async function exportRide() {
+  try {
+    if (!track.length) { alertBanner('Noch keine Fahrt aufgezeichnet.'); return; }
+    const d = new Date(track[0].t);
+    const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
+    const name = state.mode === 'route' && ride.name ? ride.name : 'Indoor-Fahrt';
+    const how = await saveFile(buildTcx(track, name), `fahrt_${stamp}.tcx`);
+    if (how !== 'aborted') {
+      alertBanner('Datei gespeichert. Hochladen auf <a href="https://www.strava.com/upload/select" target="_blank" rel="noopener">strava.com/upload</a> und als „Virtuelle Radfahrt“ markieren.');
+    }
+  } catch (e) { log('Export:', e.message); alertBanner('Export fehlgeschlagen: ' + e.message); }
+}
+function alertBanner(html) { banner(html); setTimeout(() => banner(null), 15000); }
+
+// ---------------------------------------------------------------------------
+// Freie Fahrt: Abbiegen
+// ---------------------------------------------------------------------------
+async function beginRoam(p) {
+  try {
+    setRouteStatus('Lade Straßennetz…');
+    const prof = await startRoam(p);
+    if (!prof) return;
+    setRoamProfile(prof, { start: true });
+    setRouteStatus('');
+    sentGrade = null;
+    renderRouteInfo(); drawProfile(); applyResistance(true);
+    log('Freie Fahrt gestartet');
+  } catch (e) { log('Freie Fahrt:', e.message); setRouteStatus(e.message); }
+}
+
+function chooseTurn(dir) {
+  if (!roam.active || state.mode !== 'route') return;
+  if (dir === 'back') {
+    const pos = positionAt(ride.profile, ride.dist).lngLat;
+    uTurn(ride.dist, pos).then((p) => { if (p) { setRoamProfile(p); ride.smoothBearing = null; drawProfile(); } })
+      .catch((e) => log('Umdrehen:', e.message));
+    return;
+  }
+  if (roam.options && !roam.options[dir]) return; // gibt es hier nicht
+  roam.choice = roam.choice === dir ? null : dir;
+  renderRoamHud();
+}
+
+function renderRoamHud() {
+  const on = state.mode === 'route' && roam.active && ride.roam;
+  $('roamHud').classList.toggle('hidden', !on);
+  if (!on || !ride.profile) return;
+  const o = roam.options || {};
+  const auto = o.auto != null ? (o.auto === o.straight ? 'straight' : o.auto === o.left ? 'left' : 'right') : null;
+  const sel = roam.choice || auto;
+  for (const [id, dir] of [['turnLeft', 'left'], ['turnStraight', 'straight'], ['turnRight', 'right']]) {
+    $(id).classList.toggle('avail', o[dir] != null);
+    $(id).classList.toggle('sel', sel === dir && o[dir] != null);
+  }
+  const left = Math.max(0, Math.round(ride.profile.total - ride.dist));
+  $('roamNext').textContent = o.deadEnd ? `Sackgasse in ${left} m – es wird gewendet`
+    : `Kreuzung in ${left} m${roam.choice ? '' : ' · ohne Wahl: ' + ({ left: 'links', right: 'rechts', straight: 'geradeaus' }[auto] || '')}`;
+}
 
 // ---------------------------------------------------------------------------
 // Darstellung
@@ -679,16 +794,38 @@ function initUi() {
     e.target.value = '';
     if (!v) return;
     if (v === 'gpx') { $('gpxInput').click(); return; }
-    if (v === 'draw') { startDrawing(); showDrawButtons(true); return; }
+    if (v === 'draw') { stopRoam(); startDrawing(); showDrawButtons(true); return; }
+    if (v === 'roam-tap') {
+      if (!ride.map) { setRouteStatus('Ohne Karte nicht möglich – nimm „Ab meinem Standort“.'); return; }
+      setRouteStatus('Tippe auf eine Straße, an der du starten willst.');
+      pickStartOnMap((p) => beginRoam(p));
+      return;
+    }
+    if (v === 'roam-geo') {
+      setRouteStatus('Ermittle Standort…');
+      navigator.geolocation.getCurrentPosition(
+        (pos) => beginRoam([pos.coords.longitude, pos.coords.latitude]),
+        (e) => setRouteStatus('Standort nicht verfügbar: ' + e.message), { timeout: 15000 });
+      return;
+    }
+    if (v === 'roam-alpe') return beginRoam([6.0335, 45.0563]);
+    if (v === 'roam-oviedo') return beginRoam([-5.8448, 43.3614]);
+    stopRoam();
     loadPreset(v).catch(routeErr);
   };
   $('gpxInput').onchange = (e) => {
     const f = e.target.files[0];
     e.target.value = '';
-    if (f) loadGpxFile(f).catch(routeErr);
+    if (f) { stopRoam(); loadGpxFile(f).catch(routeErr); }
   };
   $('drawDone').onclick = () => { showDrawButtons(false); finishDrawing().catch(routeErr); };
   $('drawCancel').onclick = () => { showDrawButtons(false); cancelDrawing(); };
+  $('turnLeft').onclick = () => chooseTurn('left');
+  $('turnStraight').onclick = () => chooseTurn('straight');
+  $('turnRight').onclick = () => chooseTurn('right');
+  $('turnBack').onclick = () => chooseTurn('back');
+  $('btnExport').onclick = exportRide;
+  roam.onLog = log;
   $('routeRestart').onclick = () => { restartRoute(); sentGrade = null; renderRouteInfo(); drawProfile(); };
   $('modeErg').onclick = () => setMode('erg');
   $('gearUp').onclick = () => shift(+1);
@@ -706,7 +843,8 @@ function initUi() {
   };
   $('btnLap').onclick = () => {
     Object.assign(state, { distM: 0, elapsed: 0, energyJ: 0, powerSamples: 0, history: [] });
-    if (state.mode === 'route') { restartRoute(); drawProfile(); }
+    if (state.mode === 'route' && !ride.roam) { restartRoute(); drawProfile(); }
+    track.length = 0; localStorage.removeItem('track');
     drawChart();
   };
 
@@ -731,6 +869,10 @@ function initUi() {
     const k = e.key;
     if (k === 'ArrowUp') { shift(+1); e.preventDefault(); }
     else if (k === 'ArrowDown') { shift(-1); e.preventDefault(); }
+    else if (roam.active && state.mode === 'route' && k === 'ArrowLeft') doAction('turnLeft');
+    else if (roam.active && state.mode === 'route' && k === 'ArrowRight') doAction('turnRight');
+    else if (k === 'g' || k === 'G') doAction('turnStraight');
+    else if (k === 'u' || k === 'U') doAction('uTurn');
     else if (k === '+' || k === '=' || k === 'ArrowRight') doAction('plus');
     else if (k === '-' || k === 'ArrowLeft') doAction('minus');
     else if (k === 'e' || k === 'E') doAction('toggleMode');
