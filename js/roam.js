@@ -1,7 +1,7 @@
 // Freie Fahrt: an einem Punkt starten und an jeder Kreuzung links / geradeaus / rechts wählen.
 // Straßennetz kommt live aus OpenStreetMap (Overpass API).
-import { haversine, bearing, resample, fetchElevations, buildProfile } from './route.js?v=1.3.1';
-import { decodeLayer } from './mvt.js?v=1.3.1';
+import { haversine, bearing, resample, fetchElevations, buildProfile } from './route.js?v=1.4.0';
+import { decodeLayer } from './mvt.js?v=1.4.0';
 
 // Straßen aus denselben Vektorkacheln wie die Karte (OpenFreeMap, Zoom 14) – schneller CDN, kein Überlastungsproblem.
 const TILEJSON = 'https://tiles.openfreemap.org/planet';
@@ -268,11 +268,11 @@ function serialize(fn) {
 }
 
 /** Startet eine Freie Fahrt am Punkt p ([lon,lat]). Gibt das Profil zurück. */
-export const startRoam = serialize(async (p) => {
+export const startRoam = serialize(async (p, maxSnap = 400) => {
   roam.g = createGraph();
   await ensureArea(p);
   const s = snap(p);
-  if (!s || haversine(s.pt, p) > 400) throw new Error('Keine Straße in der Nähe – tippe näher an eine Straße.');
+  if (!s || haversine(s.pt, p) > maxSnap) throw new Error('Keine Straße in der Nähe – tippe näher an eine Straße.');
   Object.assign(roam, { coords: [], ids: [], names: [], rawDist: [], choice: null, active: true });
   pushPoint(s.pt, null, roam.g.adj.get(s.a).get(s.b));
   roam.startU = s.a;

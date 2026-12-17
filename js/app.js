@@ -2,18 +2,19 @@ import {
   UUID, RIDE_ON, ftms, zwiftHub, parseIndoorBikeData, describeFtmsResponse,
   decodeZwiftNotification, DEFAULT_BINDINGS, BTN_LABEL, GEAR_RATIOS, DEFAULT_GEAR,
   equivalentGrade, stepSpeed,
-} from './protocol.js?v=1.3.1';
+} from './protocol.js?v=1.4.0';
 import {
   ride, rideGrade, rideAdvance, initMap, loadPreset, restoreRoute, loadGpxFile, restartRoute,
   startDrawing, finishDrawing, cancelDrawing, setRouteStatus, drawProfile, PRESETS,
   setRoamProfile, pickStartOnMap, clearRoute, undoDrawPoint,
-} from './ride.js?v=1.3.1';
-import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.3.1';
-import { positionAt } from './route.js?v=1.3.1';
-import { buildTcx, saveFile } from './export.js?v=1.3.1';
-import { BTN } from './protocol.js?v=1.3.1';
+} from './ride.js?v=1.4.0';
+import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.4.0';
+import { positionAt } from './route.js?v=1.4.0';
+import { buildTcx, saveFile } from './export.js?v=1.4.0';
+import { randomPlace } from './places.js?v=1.4.0';
+import { BTN } from './protocol.js?v=1.4.0';
 
-const VERSION = '1.3.1';
+const VERSION = '1.4.0';
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -606,17 +607,29 @@ function alertBanner(html) { banner(html); setTimeout(() => banner(null), 15000)
 // ---------------------------------------------------------------------------
 // Freie Fahrt: Abbiegen
 // ---------------------------------------------------------------------------
-async function beginRoam(p) {
+async function beginRandomRoam() {
+  for (let i = 0; i < 4; i++) {
+    const { name, p } = randomPlace();
+    if (await beginRoam(p, { label: name, maxSnap: 2000, quiet: i < 3 })) return;
+  }
+}
+
+async function beginRoam(p, { label = '', maxSnap, quiet = false } = {}) {
   try {
-    setRouteStatus('Lade Straßennetz…');
-    const prof = await startRoam(p);
-    if (!prof) return;
+    setRouteStatus(label ? `🎲 ${label} – lade Straßennetz…` : 'Lade Straßennetz…');
+    const prof = await startRoam(p, maxSnap);
+    if (!prof) return true; // läuft schon
     setRoamProfile(prof, { start: true });
-    setRouteStatus('');
+    setRouteStatus(label ? `🎲 ${label}` : '');
     sentGrade = null;
     renderRouteInfo(); drawProfile(); applyResistance(true);
-    log('Erkunden gestartet');
-  } catch (e) { log('Freie Fahrt:', e.message); setRouteStatus(e.message); }
+    log('Erkunden gestartet', label);
+    return true;
+  } catch (e) {
+    log('Freie Fahrt:', label, e.message);
+    if (!quiet) setRouteStatus(e.message);
+    return false;
+  }
 }
 
 function chooseTurn(dir) {
@@ -812,7 +825,7 @@ function initUi() {
       return;
     }
     if (v === 'roam-alpe') return beginRoam([6.0335, 45.0563]);
-    if (v === 'roam-oviedo') return beginRoam([-5.8448, 43.3614]);
+    if (v === 'roam-random') return beginRandomRoam();
     stopRoam();
     loadPreset(v).catch(routeErr);
   };
