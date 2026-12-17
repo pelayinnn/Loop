@@ -11,7 +11,6 @@ export const PRESETS = [
   { id: 'alpe', name: "Alpe d'Huez (FR)", profile: 'car', points: [[6.0335, 45.0563], [6.0646, 45.0920]] },
   { id: 'angliru', name: 'Angliru (Asturien)', profile: 'car', points: [[-5.8796, 43.2213], [-5.9395, 43.2252]] },
   { id: 'ventoux', name: 'Mont Ventoux ab Bédoin (FR)', profile: 'car', points: [[5.1789, 44.1244], [5.2788, 44.1741]] },
-  { id: 'calobra', name: 'Sa Calobra (Mallorca)', profile: 'car', points: [[2.8037, 39.8506], [2.8452, 39.8241]] },
 ];
 
 // ---------------------------------------------------------------------------
