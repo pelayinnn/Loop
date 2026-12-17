@@ -53,10 +53,12 @@ function loadScript(src) {
 
 export async function initMap() {
   if (ride.map) { ride.map.resize(); return; }
-  const css = document.createElement('link');
-  css.rel = 'stylesheet'; css.href = 'vendor/maplibre-gl.css';
-  document.head.appendChild(css);
-  await loadScript('vendor/maplibre-gl.js');
+  if (!window.maplibregl) {
+    const css = document.createElement('link');
+    css.rel = 'stylesheet'; css.href = 'vendor/maplibre-gl.css';
+    document.head.appendChild(css);
+    await loadScript('vendor/maplibre-gl.js');
+  }
   const maplibregl = window.maplibregl;
 
   const map = new maplibregl.Map({

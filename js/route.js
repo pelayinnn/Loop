@@ -70,11 +70,12 @@ function movingAverage(arr, half) {
 export function buildProfile(points, elevations) {
   const dist = [0];
   for (let i = 1; i < points.length; i++) dist.push(dist[i - 1] + haversine(points[i - 1], points[i]));
-  const ele = movingAverage(elevations, 4); // ~±40 m
+  // Höhenraster ist ~15 m grob: stark glätten (~±80 m), sonst springt die Steigung
+  const ele = movingAverage(movingAverage(elevations, 8), 4);
   const grade = new Array(points.length);
   for (let i = 0; i < points.length; i++) {
-    const a = Math.max(0, i - 3);
-    const b = Math.min(points.length - 1, i + 3);
+    const a = Math.max(0, i - 5);
+    const b = Math.min(points.length - 1, i + 5);
     const dd = dist[b] - dist[a];
     grade[i] = dd > 0 ? ((ele[b] - ele[a]) / dd) * 100 : 0;
   }

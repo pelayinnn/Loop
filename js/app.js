@@ -444,7 +444,9 @@ async function enterRouteMode() {
     drawProfile();
   } catch (e) {
     log('Karte:', e.message);
-    setRouteStatus('Karte konnte nicht geladen werden: ' + e.message);
+    const webgl = /webgl/i.test(e.message);
+    setRouteStatus(webgl ? '3D-Karte geht hier nicht (kein WebGL). Strecke und Steigung funktionieren trotzdem.' : 'Karte konnte nicht geladen werden.');
+    if (!ride.profile && !routeInitTried) { routeInitTried = true; restoreRoute().catch(() => {}); }
   }
 }
 
