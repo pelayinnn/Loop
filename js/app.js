@@ -2,24 +2,25 @@ import {
   UUID, RIDE_ON, ftms, zwiftHub, parseIndoorBikeData, describeFtmsResponse,
   decodeZwiftNotification, DEFAULT_BINDINGS, BTN_LABEL, GEAR_RATIOS, DEFAULT_GEAR,
   equivalentGrade, stepSpeed,
-} from './protocol.js?v=1.8.5';
+} from './protocol.js?v=1.9.0';
 import {
   ride, rideGrade, rideAdvance, initMap, loadPreset, restoreRoute, loadGpxFile, restartRoute,
   startDrawing, finishDrawing, cancelDrawing, setRouteStatus, drawProfile, PRESETS,
   setRoamProfile, pickStartOnMap, clearRoute, undoDrawPoint,
-} from './ride.js?v=1.8.5';
-import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.8.5';
-import { positionAt } from './route.js?v=1.8.5';
-import { buildTcx, saveFile } from './export.js?v=1.8.5';
-import { randomPlace } from './places.js?v=1.8.5';
-import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.8.5';
-import { getSession, signIn, signUp, signOut, sync as cloudSync, markDeleted } from './cloud.js?v=1.8.5';
-import { every } from './ticker.js?v=1.8.5';
-import { playReplay } from './replay.js?v=1.8.5';
-import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.8.5';
-import { BTN } from './protocol.js?v=1.8.5';
+  zoomBy,
+} from './ride.js?v=1.9.0';
+import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.9.0';
+import { positionAt } from './route.js?v=1.9.0';
+import { buildTcx, saveFile } from './export.js?v=1.9.0';
+import { randomPlace } from './places.js?v=1.9.0';
+import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.9.0';
+import { getSession, signIn, signUp, signOut, sync as cloudSync, markDeleted } from './cloud.js?v=1.9.0';
+import { every } from './ticker.js?v=1.9.0';
+import { playReplay } from './replay.js?v=1.9.0';
+import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.9.0';
+import { BTN } from './protocol.js?v=1.9.0';
 
-const VERSION = '1.8.5';
+const VERSION = '1.9.0';
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -417,17 +418,23 @@ const ROAM_BINDINGS = {
   [String(BTN.LEFT)]: 'turnLeft', [String(BTN.UP)]: 'turnStraight', [String(BTN.RIGHT)]: 'turnRight', [String(BTN.DOWN)]: 'uTurn',
 };
 const prevByKind = new Map();
+const lastActionAt = new Map();
 function handleKeys(src, pressed, kind) {
   // Flankenerkennung: nur neu gedrückte Tasten lösen Aktionen aus
   const key = (src.device ? src.device.id : src) + kind;
   const prev = prevByKind.get(key) || new Set();
+  const done = new Set();
+  const now = performance.now();
   for (const k of pressed) {
     if (prev.has(k)) continue;
     const label = k === 'plus' ? '+' : k === 'minus' ? '−' : (BTN_LABEL[Number(k)] || k);
     $('lastKey').textContent = `Letzte Taste: ${label}`;
     const action = (roam.active && state.mode === 'route' && ROAM_BINDINGS[k]) || DEFAULT_BINDINGS[k];
-    log('Taste', label, '→', action || '(keine)');
-    if (action) doAction(action);
+    // Ein Tastendruck darf eine Aktion nur einmal auslösen, auch wenn der Click mehrere Bits
+    // oder mehrere Meldungen für denselben Druck schickt.
+    const dup = action && (done.has(action) || now - (lastActionAt.get(action) || 0) < 150);
+    log('Taste', label, '→', action || '(keine)', dup ? '(doppelt, ignoriert)' : '');
+    if (action && !dup) { done.add(action); lastActionAt.set(action, now); doAction(action); }
   }
   prevByKind.set(key, new Set(pressed));
 }
@@ -1175,6 +1182,8 @@ function initUi() {
     setRouteStatus('Strecke gelöscht. Wähle oben eine neue.');
     applyResistance(true);
   };
+  $('zoomIn').onclick = () => zoomBy(+0.5);
+  $('zoomOut').onclick = () => zoomBy(-0.5);
   $('turnLeft').onclick = () => chooseTurn('left');
   $('turnStraight').onclick = () => chooseTurn('straight');
   $('turnRight').onclick = () => chooseTurn('right');

@@ -1,5 +1,5 @@
 // 3D-Karte (MapLibre + OpenStreetMap/OpenFreeMap) und Fahrt entlang einer Strecke.
-import { PRESETS, ELEVATION_TILES, fetchRoute, profileFromCoords, positionAt, parseGpx } from './route.js?v=1.8.5';
+import { PRESETS, ELEVATION_TILES, fetchRoute, profileFromCoords, positionAt, parseGpx } from './route.js?v=1.9.0';
 
 const $ = (id) => document.getElementById(id);
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
@@ -112,6 +112,17 @@ export async function initMap() {
     requestAnimationFrame(frame);
   });
 
+  // Zoomen mit zwei Fingern / Mausrad: Kamera folgt weiter, merkt sich aber den Zoom
+  map.dragRotate.disable();
+  map.touchZoomRotate.disableRotation();
+  map.on('zoomstart', (e) => { if (e.originalEvent) userZooming = true; });
+  map.on('zoomend', (e) => {
+    if (!userZooming) return;
+    userZooming = false;
+    CAM.zoom = Math.max(CAM.min, Math.min(CAM.max, map.getZoom()));
+    localStorage.setItem('camZoom', CAM.zoom.toFixed(2));
+  });
+
   map.on('click', (e) => {
     const p = [e.lngLat.lng, e.lngLat.lat];
     if (ride.pickStart) { const cb = ride.pickStart; ride.pickStart = null; cb(p); return; }
@@ -126,13 +137,16 @@ let bikeBearing = null;
 async function addBike(map) {
   try {
     const [THREE, { createBikeLayer }] = await Promise.all([
-      import('../vendor/three-lite.min.js'), import('./bike3d.js?v=1.8.5')]);
+      import('../vendor/three-lite.min.js'), import('./bike3d.js?v=1.9.0')]);
     bike = createBikeLayer(THREE, { scale: BIKE_SCALE });
     map.addLayer(bike.layer);
     map.setLayoutProperty('rider', 'visibility', 'none');
   } catch (e) { ride.onLog('3D-Rad:', e.message); bike = null; }
 }
-const BIKE_SCALE = 25; // vergrößert, damit es in der Übersicht sichtbar ist
+// Echte Größe ab Zoom 19; weiter weg wird das Rad mitvergrößert, damit man es noch sieht
+const REAL_SIZE_ZOOM = 19;
+const bikeScaleFor = (z) => Math.min(25, Math.max(1, 2 ** (REAL_SIZE_ZOOM - z)));
+const BIKE_SCALE = 1;
 
 function firstSymbolLayer(map) {
   return map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
@@ -158,7 +172,12 @@ export function showRouteOnMap(fit) {
 // ---------------------------------------------------------------------------
 let overviewUntil = 0;
 // Kamera wie vorher: schräg von oben
-const CAM = { zoom: 16.4, pitch: 68, pad: 0.4 };
+const CAM = { zoom: Number(localStorage.getItem('camZoom')) || 21, pitch: 68, pad: 0.4, min: 14, max: 22 };
+let userZooming = false;
+export function zoomBy(d) {
+  CAM.zoom = Math.max(CAM.min, Math.min(CAM.max, CAM.zoom + d));
+  localStorage.setItem('camZoom', CAM.zoom.toFixed(2));
+}
 let lastDoneUpdate = 0;
 function frame(now) {
   requestAnimationFrame(frame);
@@ -187,7 +206,10 @@ function frame(now) {
   let diff = ((pos.bearing - ride.smoothBearing + 540) % 360) - 180;
   ride.smoothBearing = (ride.smoothBearing + diff * 0.06 + 360) % 360;
   const h = map.getContainer().clientHeight;
-  map.jumpTo({ center: pos.lngLat, bearing: ride.smoothBearing, pitch: CAM.pitch, zoom: CAM.zoom, padding: { top: h * CAM.pad, bottom: 0, left: 0, right: 0 } });
+  const cam = { center: pos.lngLat, bearing: ride.smoothBearing, pitch: CAM.pitch, padding: { top: h * CAM.pad, bottom: 0, left: 0, right: 0 } };
+  if (!userZooming) cam.zoom = CAM.zoom;
+  map.jumpTo(cam);
+  bike?.setScale(bikeScaleFor(map.getZoom()));
 }
 
 // ---------------------------------------------------------------------------

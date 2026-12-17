@@ -174,7 +174,7 @@ export function createBikeLayer(THREE, { scale = 1 } = {}) {
 
   // ---------------------------------------------------------------- Layer
   const st = { lngLat: null, bearing: 0, grade: 0, speed: 0, cadence: 0, crank: 0, wheel: 0, last: performance.now() };
-  let map; let renderer; let scene; let camera;
+  let map; let renderer; let scene; let camera; let shadow;
 
   const layer = {
     id: 'bike3d',
@@ -189,7 +189,7 @@ export function createBikeLayer(THREE, { scale = 1 } = {}) {
       sun.position.set(-0.6, -0.8, 1.4);
       scene.add(sun);
       // weicher Schatten als dunkle Scheibe auf der Straße
-      const shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 24), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }));
+      shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 24), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }));
       shadow.scale.set(0.22 * scale, 0.95 * scale, 1); shadow.position.z = 0.02 * scale;
       scene.add(shadow);
       scene.add(root);
@@ -228,5 +228,11 @@ export function createBikeLayer(THREE, { scale = 1 } = {}) {
     /** Position und Bewegung setzen */
     update(o) { Object.assign(st, o); map?.triggerRepaint(); },
     hide() { st.lngLat = null; map?.triggerRepaint(); },
+    /** Größe ändern (1 = echte Größe) */
+    setScale(sc) {
+      if (Math.abs(sc - scale) < 0.01) return;
+      scale = sc; root.scale.setScalar(sc);
+      if (shadow) { shadow.scale.set(0.22 * sc, 0.95 * sc, 1); shadow.position.z = 0.02 * sc; }
+    },
   };
 }
