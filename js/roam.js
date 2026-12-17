@@ -1,14 +1,15 @@
 // Freie Fahrt: an einem Punkt starten und an jeder Kreuzung links / geradeaus / rechts wählen.
 // Straßennetz kommt live aus OpenStreetMap (Overpass API).
-import { haversine, bearing, resample, fetchElevations, buildProfile } from './route.js?v=1.2.1';
+import { haversine, bearing, resample, fetchElevations, buildProfile } from './route.js?v=1.2.2';
 
 const OVERPASS = [
   'https://overpass-api.de/api/interpreter',
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
 ];
-const HIGHWAYS = 'primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|road|cycleway|trunk|trunk_link|service';
-const RADIUS = 2000;
+const HIGHWAYS = 'primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|road|cycleway|trunk|trunk_link';
+const RADIUS = 900; // klein halten: öffentliche Server sind oft ausgelastet
 
 // ---------------------------------------------------------------------------
 // Graph (rein, testbar)
@@ -92,25 +93,32 @@ export const roam = {
   onLog: () => {},
 };
 
+let lastGood = null;
 async function overpass(lng, lat) {
-  const q = `[out:json][timeout:25];way(around:${RADIUS},${lat.toFixed(5)},${lng.toFixed(5)})` +
-    `[highway~"^(${HIGHWAYS})$"][access!~"^(no|private)$"][service!~"^(parking_aisle|driveway)$"];out body geom qt;`;
+  const q = `[out:json][timeout:20];way(around:${RADIUS},${lat.toFixed(5)},${lng.toFixed(5)})` +
+    `[highway~"^(${HIGHWAYS})$"][access!~"^(no|private)$"];out body geom qt;`;
   let lastErr;
-  for (const url of OVERPASS) {
+  // zuletzt funktionierender Server zuerst
+  const order = [...OVERPASS].sort((a, b) => (b === lastGood) - (a === lastGood));
+  for (const url of order) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 20000);
     try {
-      const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q),
+      const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), signal: ctl.signal,
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       if (!j.elements) throw new Error('leere Antwort');
+      lastGood = url;
       return j.elements;
-    } catch (e) { lastErr = e; roam.onLog('Overpass', url.split('/')[2], e.message); }
+    } catch (e) { lastErr = e; roam.onLog('Overpass', url.split('/')[2], e.name === 'AbortError' ? 'Zeitüberschreitung' : e.message); }
+    finally { clearTimeout(timer); }
   }
   throw new Error('Straßendaten nicht erreichbar (' + (lastErr?.message || '?') + ')');
 }
 
 async function ensureArea(p) {
-  if (roam.g.centers.some((c) => haversine(c, p) < RADIUS - 600)) return;
+  if (roam.g.centers.some((c) => haversine(c, p) < RADIUS - 350)) return;
   roam.onLog('Lade Straßennetz um', p[1].toFixed(4), p[0].toFixed(4));
   const els = await overpass(p[0], p[1]);
   addToGraph(roam.g, els);
@@ -239,4 +247,15 @@ export function roadNameAt(dist) {
   let k = 0;
   while (k + 1 < roam.rawDist.length && roam.rawDist[k + 1] <= dist) k++;
   return roam.names[k + 1] || roam.names[k] || '';
+}
+
+/** Im Hintergrund Straßen nachladen, bevor sie gebraucht werden */
+let prefetching = false;
+export function roamPrefetch(p) {
+  if (!roam.active || prefetching || roam.busy) return;
+  if (roam.g.centers.some((c) => haversine(c, p) < RADIUS - 500)) return;
+  prefetching = true;
+  overpass(p[0], p[1]).then((els) => { addToGraph(roam.g, els); roam.g.centers.push(p); })
+    .catch((e) => roam.onLog('Vorladen:', e.message))
+    .finally(() => { prefetching = false; });
 }
