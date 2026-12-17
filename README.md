@@ -69,3 +69,10 @@ node --test tests/*.mjs
 - Zwift Click/Ride Tasten und Zwift-Trainerbefehle: reverse engineering von [makinolo](https://www.makinolo.com), [qdomyos-zwift](https://github.com/cagnulein/qdomyos-zwift), [OpenBikeControl](https://github.com/OpenBikeControl/bikecontrol)
 
 Bei jeder Änderung die Versionsnummer in `index.html`, `js/app.js` und `js/ride.js` (`?v=…`) erhöhen, sonst liefert GitHub Pages bis zu 10 Minuten alte Dateien aus dem Cache.
+
+## Aktivitäten und Profile
+
+- **Start / Pause / Beenden** oben rechts. Gezählt (Zeit, km, kJ, Aufzeichnung) wird nur während „Aufnahme“. In der Pause bleibt auch das Rad auf der Strecke stehen. Beenden fragt immer nach; danach **Speichern** oder **Löschen**.
+- Gespeichert wird pro Sekunde: Ort/Strecke, Position und Höhe, Leistung, Trittfrequenz, Puls, Tempo, Steigung, Gang. Ablage: IndexedDB im Browser dieses Geräts (`js/store.js`), kein Server. Nicht im privaten/Inkognito-Modus benutzen.
+- **Meine Aktivitäten**: Liste, Details mit Strecke, Kennzahlen (inkl. Normalized Power), Leistungs-/Höhenkurve, TCX-Export für Strava, Löschen. **Sicherung** exportiert/importiert die Aktivitäten des aktiven Profils als JSON.
+- **Profile** (Button mit dem Namen oben): eigene Einstellungen und eigener Verlauf je Person auf demselben Gerät. Kein Passwortschutz.

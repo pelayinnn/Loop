@@ -128,3 +128,31 @@ body.route-mode #gradeBox, body.route-mode #chart { display: none; }
 .turn.avail { color: #e8ecf2; }
 .turn.sel { background: var(--accent); color: #111; }
 .turn.small { width: 48px; font-size: 24px; color: #e8ecf2; }
+
+/* Aktivität */
+.act-btn { font-weight: 700; padding: 8px 16px; border-radius: 10px; }
+.act-btn.start { background: #2ecc71; color: #0b1d10; }
+.act-btn.stop { background: #e74c3c; color: #fff; }
+.act-state { font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: var(--card2); }
+.act-state.rec { background: #e74c3c; color: #fff; animation: pulse 1.6s infinite; }
+.act-state.paused { background: #f1c40f; color: #111; }
+@keyframes pulse { 50% { opacity: .55; } }
+dialog.wide { width: min(760px, 96vw); max-height: 92vh; }
+.dlg-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.dlg-head h2 { margin: 0; flex: 1; font-size: 20px; }
+.dlg-btns { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
+.danger { color: #ff6b6b; border-color: #5a2a2a; }
+.small { font-size: 13px; }
+.summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; margin: 12px 0; }
+.summary div { background: var(--card2); border-radius: 10px; padding: 8px 10px; }
+.summary b { display: block; font-size: 20px; }
+.summary span { font-size: 12px; opacity: .7; }
+.hist-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; text-align: left; background: var(--card2); border-radius: 12px; padding: 12px 14px; margin: 8px 0; font-size: 15px; }
+.hist-item .when { opacity: .7; font-size: 13px; }
+.hist-item .nums { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.det-map { width: 100%; height: 220px; background: #1b2a1f; border-radius: 12px; margin-top: 10px; }
+.det-chart { width: 100%; height: 140px; background: var(--card2); border-radius: 12px; }
+dialog input[type=text] { max-width: 70%; flex: 1; }
+.profile-btn { font-weight: 600; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-item.sel { outline: 2px solid var(--accent); }
+.hist-item:disabled { opacity: .4; }

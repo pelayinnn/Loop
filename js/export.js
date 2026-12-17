@@ -52,8 +52,8 @@ ${pts}
 }
 
 /** Datei teilen (iPad: „In Dateien sichern“/Strava-App) oder herunterladen */
-export async function saveFile(text, filename) {
-  const file = new File([text], filename, { type: 'application/vnd.garmin.tcx+xml' });
+export async function saveFile(text, filename, type = 'application/vnd.garmin.tcx+xml') {
+  const file = new File([text], filename, { type });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], title: filename }); return 'shared'; } catch (e) { if (e.name === 'AbortError') return 'aborted'; }
   }

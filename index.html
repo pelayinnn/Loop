@@ -17,7 +17,12 @@
       <button id="btnHr" class="dev"><span class="dot"></span><span class="lbl">Puls verbinden</span></button>
     </div>
     <div class="top-right">
+      <button id="btnProfile" class="ghost profile-btn" aria-label="Profil wechseln">Profil</button>
+      <span id="actState" class="act-state hidden"></span>
       <span id="clock" class="clock">00:00:00</span>
+      <button id="btnStart" class="act-btn start">Start</button>
+      <button id="btnPause" class="act-btn hidden">Pause</button>
+      <button id="btnStop" class="act-btn stop hidden">Beenden</button>
       <button id="btnSettings" class="icon" aria-label="Einstellungen">⚙︎</button>
     </div>
   </header>
@@ -127,12 +132,57 @@
 
     <section class="footer-row">
       <span id="lastKey" class="muted">Letzte Taste: –</span>
-      <button id="btnExport" class="ghost">Für Strava speichern</button>
-      <button id="btnLap" class="ghost">Fahrt zurücksetzen</button>
+      <button id="btnHistory" class="ghost">Meine Aktivitäten</button>
       <button id="btnLog" class="ghost">Protokoll</button>
     </section>
     <pre id="log" class="log hidden"></pre>
   </main>
+
+  <dialog id="endDlg">
+    <h2>Aktivität beendet</h2>
+    <label>Name <input id="actName" type="text" maxlength="80"></label>
+    <div id="endSummary" class="summary"></div>
+    <div class="dlg-btns">
+      <button id="endDelete" class="ghost danger">Löschen</button>
+      <button id="endSave" class="primary">Speichern</button>
+    </div>
+  </dialog>
+
+  <dialog id="historyDlg" class="wide">
+    <div id="histList">
+      <div class="dlg-head"><h2 id="histTitle">Meine Aktivitäten</h2><button id="histClose" class="ghost">Schließen</button></div>
+      <p class="muted small">Gespeichert nur in diesem Browser auf diesem Gerät. Niemand sonst sieht sie.</p>
+      <div id="histItems"></div>
+      <div class="dlg-btns">
+        <button id="backupExport" class="ghost">Sicherung exportieren</button>
+        <button id="backupImport" class="ghost">Sicherung importieren</button>
+        <input id="backupFile" type="file" accept=".json,application/json" class="hidden">
+      </div>
+    </div>
+    <div id="histDetail" class="hidden">
+      <div class="dlg-head"><button id="detBack" class="ghost">‹ Zurück</button><h2 id="detTitle"></h2></div>
+      <div id="detMeta" class="muted small"></div>
+      <svg id="detMap" class="det-map" viewBox="0 0 100 60" preserveAspectRatio="xMidYMid meet"></svg>
+      <div id="detSummary" class="summary"></div>
+      <canvas id="detChart" class="det-chart" width="800" height="200"></canvas>
+      <div class="dlg-btns">
+        <button id="detDelete" class="ghost danger">Löschen</button>
+        <button id="detTcx" class="primary">Für Strava speichern (TCX)</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="profDlg">
+    <div class="dlg-head"><h2>Wer fährt?</h2><button id="profClose" class="ghost">Schließen</button></div>
+    <p class="muted small">Jedes Profil hat eigene Einstellungen (Gewicht usw.) und einen eigenen Verlauf.</p>
+    <p id="profBusy" class="small hidden">Während einer laufenden Aktivität kann das Profil nicht gewechselt werden.</p>
+    <div id="profItems"></div>
+    <div class="dlg-btns">
+      <button id="profDelete" class="ghost danger">Profil löschen</button>
+      <button id="profRename" class="ghost">Umbenennen</button>
+      <button id="profAdd" class="primary">Neues Profil</button>
+    </div>
+  </dialog>
 
   <dialog id="settings">
     <form method="dialog">
@@ -160,6 +210,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="js/app.js?v=1.5.1"></script>
+  <script type="module" src="js/app.js?v=1.6.0"></script>
 </body>
 </html>

@@ -2,19 +2,21 @@ import {
   UUID, RIDE_ON, ftms, zwiftHub, parseIndoorBikeData, describeFtmsResponse,
   decodeZwiftNotification, DEFAULT_BINDINGS, BTN_LABEL, GEAR_RATIOS, DEFAULT_GEAR,
   equivalentGrade, stepSpeed,
-} from './protocol.js?v=1.5.1';
+} from './protocol.js?v=1.6.0';
 import {
   ride, rideGrade, rideAdvance, initMap, loadPreset, restoreRoute, loadGpxFile, restartRoute,
   startDrawing, finishDrawing, cancelDrawing, setRouteStatus, drawProfile, PRESETS,
   setRoamProfile, pickStartOnMap, clearRoute, undoDrawPoint,
-} from './ride.js?v=1.5.1';
-import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.5.1';
-import { positionAt } from './route.js?v=1.5.1';
-import { buildTcx, saveFile } from './export.js?v=1.5.1';
-import { randomPlace } from './places.js?v=1.5.1';
-import { BTN } from './protocol.js?v=1.5.1';
+} from './ride.js?v=1.6.0';
+import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.6.0';
+import { positionAt } from './route.js?v=1.6.0';
+import { buildTcx, saveFile } from './export.js?v=1.6.0';
+import { randomPlace } from './places.js?v=1.6.0';
+import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.6.0';
+import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.6.0';
+import { BTN } from './protocol.js?v=1.6.0';
 
-const VERSION = '1.5.1';
+const VERSION = '1.6.0';
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -22,8 +24,12 @@ const DEMO = new URLSearchParams(location.search).has('demo');
 // Einstellungen
 // ---------------------------------------------------------------------------
 const DEFAULTS = { riderKg: 75, bikeKg: 9, engine: 'auto', ring: 34, cog: 14, ergStep: 10, gradeStep: 0.5 };
-const settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('settings') || '{}') };
-const saveSettings = () => localStorage.setItem('settings', JSON.stringify(settings));
+const profiles = loadProfiles();
+const profile = profiles.current;
+const firstProfileId = profiles.list[0].id;
+const SETTINGS_KEY = `settings:${profile.id}`;
+const settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };
+const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 
 // ---------------------------------------------------------------------------
 // Zustand
@@ -526,15 +532,15 @@ setInterval(() => {
   state.vMs = stepSpeed(state.vMs, state.power, grade, mass, dt);
   if (state.vMs < 0.3 && state.power === 0) state.vMs = 0;
   const moving = state.power > 0 || state.vMs > 0.5;
-  if (moving) {
+  if (moving && act.status === 'running') {
     state.elapsed += dt;
     state.distM += state.vMs * dt;
     state.energyJ += state.power * dt;
     state.powerSamples += dt;
   }
   if (state.mode === 'route') {
-    ride.cadence = state.cadence;
-    rideAdvance(dt, state.vMs);
+    ride.cadence = act.status === 'paused' ? 0 : state.cadence;
+    rideAdvance(dt, act.status === 'paused' ? 0 : state.vMs);
     // Steigung der Strecke an den Trainer geben, sobald sie sich merklich ändert
     const g = effectiveGrade();
     if (sentGrade === null || Math.abs(g - sentGrade) >= 0.3) {
@@ -549,7 +555,7 @@ setInterval(() => {
     }
     renderRouteInfo();
   }
-  recordSample(moving);
+  if (act.status === 'running') recordSample(moving);
   secAcc += dt;
   if (secAcc >= 1) {
     secAcc -= 1;
@@ -561,48 +567,264 @@ setInterval(() => {
 }, 250);
 
 // ---------------------------------------------------------------------------
-// Aufzeichnung (1 Punkt pro Sekunde) für den Export
+// Aktivität: Start / Pause / Beenden, 1 Punkt pro Sekunde
 // ---------------------------------------------------------------------------
 const track = JSON.parse(localStorage.getItem('track') || '[]');
-// Nach Neuladen weitermachen, wenn die letzte Aufzeichnung jünger als 2 h ist
-if (track.length && Date.now() - track[track.length - 1].t > 2 * 3600 * 1000) { track.length = 0; localStorage.removeItem('track'); }
-if (track.length) {
+const act = JSON.parse(localStorage.getItem('activity') || 'null') || { status: 'idle' };
+// Laufende Aktivität nach Neuladen fortsetzen (als Pause), wenn sie jünger als 6 h ist
+if (act.status !== 'idle' && Date.now() - (act.lastT || act.start || 0) > 6 * 3600 * 1000) { resetActivity(); }
+if (act.status === 'running') act.status = 'paused';
+if (act.status !== 'idle' && track.length) {
   const l = track[track.length - 1];
   state.distM = l.dist;
   state.elapsed = track.length;
   state.energyJ = track.reduce((a, x) => a + x.power, 0);
   state.powerSamples = track.length;
+} else if (act.status === 'idle') { track.length = 0; }
+
+function persistActivity(force) {
+  const now = Date.now();
+  act.lastT = now;
+  try {
+    localStorage.setItem('activity', JSON.stringify(act));
+    if (force || now - lastSaveT > 20000) { lastSaveT = now; localStorage.setItem('track', JSON.stringify(track)); }
+  } catch { /* Speicher voll */ }
 }
+function resetActivity() {
+  track.length = 0;
+  Object.assign(act, { status: 'idle', start: 0, place: '', lastT: 0 });
+  Object.assign(state, { distM: 0, elapsed: 0, energyJ: 0, powerSamples: 0, history: [] });
+  localStorage.removeItem('track'); localStorage.removeItem('activity');
+  drawChart();
+}
+function placeName() {
+  if (state.mode !== 'route') return state.mode === 'erg' ? 'Indoor (ERG)' : 'Indoor (Manuell)';
+  if (!ride.profile) return 'Indoor';
+  return ride.roam ? (ride.place ? 'Erkunden: ' + ride.place : 'Erkunden') : ride.name;
+}
+function startActivity() {
+  if (act.status === 'idle') {
+    resetActivity();
+    Object.assign(act, { status: 'running', start: Date.now(), place: placeName() });
+    if (state.mode === 'route' && ride.profile && !ride.roam) { restartRoute(); drawProfile(); }
+    askPersistent();
+  } else act.status = 'running';
+  persistActivity(true); renderActivity();
+}
+function pauseActivity() { if (act.status === 'running') { act.status = 'paused'; persistActivity(true); renderActivity(); } }
+function stopActivity() {
+  if (act.status === 'idle') return;
+  const was = act.status;
+  act.status = 'paused'; renderActivity();
+  if (!confirm('Aktivität beenden?')) { act.status = was; renderActivity(); return; }
+  if (!track.length) { resetActivity(); renderActivity(); alertBanner('Nichts aufgezeichnet – Aktivität verworfen.'); return; }
+  const d = new Date(act.start);
+  $('actName').value = `${act.place || 'Fahrt'} – ${d.toLocaleDateString('de-DE')}`;
+  $('endSummary').innerHTML = summaryHtml(summarize(track));
+  $('endDlg').showModal();
+}
+async function finishSave() {
+  try {
+    const sum = summarize(track);
+    const first = track.find((x) => x.lat != null);
+    const a = {
+      id: `${act.start}-${Math.random().toString(36).slice(2, 8)}`,
+      name: $('actName').value.trim() || 'Fahrt',
+      start: act.start, end: track[track.length - 1].t,
+      profileId: profile.id, place: act.place || '', startLngLat: first ? [first.lon, first.lat] : null,
+      summary: sum, samples: track.slice(),
+    };
+    await saveActivity(a);
+    $('endDlg').close();
+    resetActivity(); renderActivity();
+    alertBanner(`Gespeichert: „${escHtml(a.name)}“ – unter „Meine Aktivitäten“.`);
+  } catch (e) { log('Speichern:', e.message); alert('Speichern fehlgeschlagen: ' + e.message); }
+}
+function finishDelete() {
+  if (!confirm('Diese Aktivität wirklich löschen? Das kann nicht rückgängig gemacht werden.')) return;
+  $('endDlg').close();
+  resetActivity(); renderActivity();
+  alertBanner('Aktivität gelöscht.');
+}
+function renderActivity() {
+  const st = act.status;
+  $('btnStart').classList.toggle('hidden', st === 'running');
+  $('btnStart').textContent = st === 'paused' ? 'Weiter' : 'Start';
+  $('btnPause').classList.toggle('hidden', st !== 'running');
+  $('btnStop').classList.toggle('hidden', st === 'idle');
+  const el = $('actState');
+  el.classList.toggle('hidden', st === 'idle');
+  el.classList.toggle('rec', st === 'running');
+  el.classList.toggle('paused', st === 'paused');
+  el.textContent = st === 'running' ? 'Aufnahme' : st === 'paused' ? 'Pausiert' : '';
+}
+
 let lastSampleT = 0;
 let lastSaveT = 0;
 function recordSample(moving) {
   const now = Date.now();
   if (!moving || now - lastSampleT < 1000) return;
   lastSampleT = now;
-  const s = { t: now, dist: +state.distM.toFixed(1), power: Math.round(state.power), cad: Math.round(state.cadence), hr: state.hr || 0, speed: +state.vMs.toFixed(2) };
+  const s = { t: now, dist: +state.distM.toFixed(1), power: Math.round(state.power), cad: Math.round(state.cadence), hr: state.hr || 0, speed: +state.vMs.toFixed(2), grade: +effectiveGrade().toFixed(1), gear: state.gear };
   if (state.mode === 'route' && ride.profile) {
     const pos = positionAt(ride.profile, ride.dist);
     s.lon = +pos.lngLat[0].toFixed(7); s.lat = +pos.lngLat[1].toFixed(7); s.ele = +pos.ele.toFixed(1);
   }
   track.push(s);
-  if (now - lastSaveT > 30000) {
-    lastSaveT = now;
-    try { localStorage.setItem('track', JSON.stringify(track)); } catch { /* voll */ }
-  }
+  persistActivity(false);
 }
 
-async function exportRide() {
+// ---------------------------------------------------------------------------
+// Profile
+// ---------------------------------------------------------------------------
+function renderProfileBtn() { $('btnProfile').textContent = profile.name; }
+function openProfiles() {
+  const busy = act.status !== 'idle';
+  $('profBusy').classList.toggle('hidden', !busy);
+  $('profItems').innerHTML = profiles.list.map((p) => `<button class="hist-item${p.id === profile.id ? ' sel' : ''}" data-id="${escHtml(p.id)}" ${busy && p.id !== profile.id ? 'disabled' : ''}><b>${escHtml(p.name)}</b><span class="nums">${p.id === profile.id ? 'aktiv' : 'wechseln'}</span></button>`).join('');
+  $('profItems').querySelectorAll('.hist-item').forEach((b) => {
+    b.onclick = () => { if (b.dataset.id === profile.id) { $('profDlg').close(); return; } switchProfile(b.dataset.id); location.reload(); };
+  });
+  $('profAdd').disabled = busy; $('profDelete').disabled = busy || profiles.list.length < 2;
+  $('profDlg').showModal();
+}
+function profAdd() {
+  const name = prompt('Name des neuen Profils:');
+  if (!name || !name.trim()) return;
+  const p = addProfile(name);
+  switchProfile(p.id); location.reload();
+}
+function profRename() {
+  const name = prompt('Neuer Name:', profile.name);
+  if (!name || !name.trim()) return;
+  renameProfile(profile.id, name); location.reload();
+}
+async function profDelete() {
+  if (profiles.list.length < 2) return;
+  if (!confirm(`Profil „${profile.name}“ und alle seine Aktivitäten endgültig löschen?`)) return;
+  if (profile.id === firstProfileId) {
+    // Aktivitäten ohne Profil gehören zum ersten Profil – vorher fest zuordnen
+    for (const a of await listActivities(profile.id, firstProfileId)) await saveActivity({ ...a, profileId: profile.id });
+  }
+  await deleteProfileActivities(profile.id);
+  removeProfile(profile.id); location.reload();
+}
+
+// ---------------------------------------------------------------------------
+// Verlauf
+// ---------------------------------------------------------------------------
+const escHtml = (t) => String(t).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+const fmtDur = (sec) => { const h = Math.floor(sec / 3600); const m = Math.floor(sec / 60) % 60; const x = sec % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
+function summaryHtml(m) {
+  const box = (v, l) => (v ? `<div><b>${v}</b><span>${l}</span></div>` : '');
+  return [
+    box(fmtDur(m.movingS), 'Zeit'), box(fmt2(m.distM / 1000) + ' km', 'Distanz'), box(m.avgW + ' W', 'Ø Leistung'),
+    box(m.np ? m.np + ' W' : '', 'Normalized Power'), box(m.maxW + ' W', 'Max. Leistung'), box(m.kJ + ' kJ', 'Arbeit'),
+    box(m.elevGainM ? m.elevGainM + ' m' : '', 'Höhenmeter'), box(fmt1(m.avgKmh) + ' km/h', 'Ø Tempo'),
+    box(m.avgCad ? m.avgCad + ' U/min' : '', 'Ø Trittfrequenz'), box(m.avgHr ? m.avgHr + ' bpm' : '', 'Ø Puls'), box(m.maxHr ? m.maxHr + ' bpm' : '', 'Max. Puls'),
+  ].join('');
+}
+async function openHistory() {
+  $('histDetail').classList.add('hidden'); $('histList').classList.remove('hidden');
+  $('histTitle').textContent = profiles.list.length > 1 ? `Aktivitäten von ${profile.name}` : 'Meine Aktivitäten';
+  $('historyDlg').showModal();
+  await renderHistoryList();
+}
+async function renderHistoryList() {
+  const el = $('histItems');
   try {
-    if (!track.length) { alertBanner('Noch keine Fahrt aufgezeichnet.'); return; }
-    const d = new Date(track[0].t);
+    const list = await listActivities(profile.id, firstProfileId);
+    if (!list.length) { el.innerHTML = '<p class="muted">Noch keine gespeicherten Aktivitäten. Drücke oben „Start“, um eine aufzuzeichnen.</p>'; return; }
+    el.innerHTML = list.map((a) => {
+      const d = new Date(a.start); const m = a.summary || {};
+      return `<button class="hist-item" data-id="${escHtml(a.id)}"><span><b>${escHtml(a.name)}</b><br><span class="when">${d.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })}, ${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}${a.place ? ' · ' + escHtml(a.place) : ''}</span></span>`
+        + `<span class="nums">${fmt2((m.distM || 0) / 1000)} km · ${fmtDur(m.movingS || 0)} · ${m.avgW || 0} W</span></button>`;
+    }).join('');
+    el.querySelectorAll('.hist-item').forEach((b) => { b.onclick = () => openDetail(b.dataset.id); });
+  } catch (e) { el.innerHTML = `<p>Verlauf nicht lesbar: ${escHtml(e.message)}</p>`; }
+}
+let detailId = null;
+async function openDetail(id) {
+  const a = await getActivity(id);
+  if (!a) return;
+  detailId = id;
+  $('histList').classList.add('hidden'); $('histDetail').classList.remove('hidden');
+  const d = new Date(a.start);
+  $('detTitle').textContent = a.name;
+  $('detMeta').textContent = `${d.toLocaleString('de-DE')}${a.place ? ' · ' + a.place : ''}${a.startLngLat ? ` · Start ${a.startLngLat[1].toFixed(5)}, ${a.startLngLat[0].toFixed(5)}` : ''}`;
+  $('detSummary').innerHTML = summaryHtml(a.summary || summarize(a.samples));
+  drawTrackSvg($('detMap'), a.samples);
+  drawDetailChart($('detChart'), a.samples);
+}
+function drawTrackSvg(svg, samples) {
+  const pts = samples.filter((x) => x.lat != null);
+  if (pts.length < 2) { svg.innerHTML = '<text x="50" y="32" fill="#9aa" font-size="4" text-anchor="middle">Ohne Strecke (Manuell/ERG)</text>'; return; }
+  const k = Math.cos((pts[0].lat * Math.PI) / 180);
+  const xs = pts.map((p) => p.lon * k); const ys = pts.map((p) => -p.lat);
+  const minX = Math.min(...xs); const maxX = Math.max(...xs); const minY = Math.min(...ys); const maxY = Math.max(...ys);
+  const sc = Math.min(92 / (maxX - minX || 1e-9), 52 / (maxY - minY || 1e-9));
+  const ox = (100 - (maxX - minX) * sc) / 2; const oy = (60 - (maxY - minY) * sc) / 2;
+  const P = (i) => `${(ox + (xs[i] - minX) * sc).toFixed(2)},${(oy + (ys[i] - minY) * sc).toFixed(2)}`;
+  const step = Math.max(1, Math.floor(pts.length / 1500));
+  const path = []; for (let i = 0; i < pts.length; i += step) path.push(P(i));
+  path.push(P(pts.length - 1));
+  svg.innerHTML = `<polyline points="${path.join(' ')}" fill="none" stroke="#ff6b1a" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round"/>`
+    + `<circle cx="${P(0).split(',')[0]}" cy="${P(0).split(',')[1]}" r="1.3" fill="#2ecc71"/><circle cx="${P(pts.length - 1).split(',')[0]}" cy="${P(pts.length - 1).split(',')[1]}" r="1.3" fill="#e74c3c"/>`;
+}
+function drawDetailChart(c, samples) {
+  const ctx = c.getContext('2d'); const W = c.width; const H = c.height;
+  ctx.clearRect(0, 0, W, H);
+  if (samples.length < 2) return;
+  const n = samples.length;
+  const eles = samples.map((x) => x.ele).filter((x) => x != null);
+  if (eles.length > 1) {
+    const lo = Math.min(...eles); const hi = Math.max(...eles) || lo + 1;
+    ctx.fillStyle = 'rgba(120,140,160,.35)'; ctx.beginPath(); ctx.moveTo(0, H);
+    samples.forEach((x, i) => { if (x.ele != null) ctx.lineTo((i / (n - 1)) * W, H - 10 - ((x.ele - lo) / (hi - lo || 1)) * (H - 30)); });
+    ctx.lineTo(W, H); ctx.fill();
+  }
+  const maxP = Math.max(100, ...samples.map((x) => x.power || 0));
+  ctx.strokeStyle = '#ff6b1a'; ctx.lineWidth = 2; ctx.beginPath();
+  const win = Math.max(1, Math.round(n / W * 3));
+  for (let i = 0; i < n; i += Math.max(1, Math.floor(n / W))) {
+    let a = 0; let k = 0; for (let j = Math.max(0, i - win); j <= Math.min(n - 1, i + win); j++) { a += samples[j].power || 0; k++; }
+    const y = H - 6 - (a / k / maxP) * (H - 16);
+    if (i === 0) ctx.moveTo(0, y); else ctx.lineTo((i / (n - 1)) * W, y);
+  }
+  ctx.stroke();
+  ctx.fillStyle = '#ccc'; ctx.font = '22px system-ui'; ctx.fillText(`max ${maxP} W`, 8, 24);
+}
+async function exportDetailTcx() {
+  try {
+    const a = await getActivity(detailId); if (!a) return;
+    const d = new Date(a.start);
     const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
-    const name = state.mode === 'route' && ride.name ? ride.name : 'Indoor-Fahrt';
-    const how = await saveFile(buildTcx(track, name), `fahrt_${stamp}.tcx`);
-    if (how !== 'aborted') {
-      alertBanner('Datei gespeichert. Hochladen auf <a href="https://www.strava.com/upload/select" target="_blank" rel="noopener">strava.com/upload</a> und als „Virtuelle Radfahrt“ markieren.');
-    }
+    const how = await saveFile(buildTcx(a.samples, a.name), `fahrt_${stamp}.tcx`);
+    if (how !== 'aborted') alertBanner('TCX-Datei gespeichert. Hochladen auf <a href="https://www.strava.com/upload/select" target="_blank" rel="noopener">strava.com/upload</a> und als „Virtuelle Radfahrt“ markieren.');
   } catch (e) { log('Export:', e.message); alertBanner('Export fehlgeschlagen: ' + e.message); }
 }
+async function deleteDetail() {
+  if (!detailId || !confirm('Diese Aktivität endgültig löschen?')) return;
+  await deleteActivity(detailId); detailId = null;
+  $('histDetail').classList.add('hidden'); $('histList').classList.remove('hidden');
+  renderHistoryList();
+}
+async function doBackupExport() {
+  try {
+    const text = await exportBackup(profile, firstProfileId);
+    const d = new Date();
+    const how = await saveFile(text, `loop-sicherung_${d.toISOString().slice(0, 10)}.json`, 'application/json');
+    if (how !== 'aborted') alertBanner('Sicherung gespeichert. Am besten in iCloud Drive/Dateien ablegen.');
+  } catch (e) { alertBanner('Sicherung fehlgeschlagen: ' + e.message); }
+}
+async function doBackupImport(file) {
+  try {
+    const n = await importBackup(await file.text(), profile.id);
+    alertBanner(`${n} Aktivität(en) importiert.`);
+    renderHistoryList();
+  } catch (e) { alertBanner('Import fehlgeschlagen: ' + e.message); }
+}
+
 function alertBanner(html) { banner(html); setTimeout(() => banner(null), 15000); }
 
 // ---------------------------------------------------------------------------
@@ -621,6 +843,7 @@ async function beginRoam(p, { label = '', maxSnap, quiet = false } = {}) {
     const prof = await startRoam(p, maxSnap);
     if (!prof) return true; // läuft schon
     setRoamProfile(prof, { start: true });
+    ride.place = label;
     setRouteStatus(label ? label : '');
     sentGrade = null;
     renderRouteInfo(); drawProfile(); applyResistance(true);
@@ -825,8 +1048,8 @@ function initUi() {
         (e) => setRouteStatus('Standort nicht verfügbar: ' + e.message), { timeout: 15000 });
       return;
     }
-    if (v === 'roam-gijon') return beginRoam([-5.655350, 43.540904]);
-    if (v === 'roam-alpe') return beginRoam([6.0335, 45.0563]);
+    if (v === 'roam-gijon') return beginRoam([-5.655350, 43.540904], { label: 'Gijón' });
+    if (v === 'roam-alpe') return beginRoam([6.0335, 45.0563], { label: "Bourg-d'Oisans" });
     if (v === 'roam-random') return beginRandomRoam();
     stopRoam();
     loadPreset(v).catch(routeErr);
@@ -851,7 +1074,27 @@ function initUi() {
   $('turnStraight').onclick = () => chooseTurn('straight');
   $('turnRight').onclick = () => chooseTurn('right');
   $('turnBack').onclick = () => chooseTurn('back');
-  $('btnExport').onclick = exportRide;
+  $('btnStart').onclick = startActivity;
+  $('btnPause').onclick = pauseActivity;
+  $('btnStop').onclick = stopActivity;
+  $('endSave').onclick = finishSave;
+  $('endDelete').onclick = finishDelete;
+  $('endDlg').addEventListener('cancel', (e) => e.preventDefault()); // nur über Speichern/Löschen schließen
+  $('btnHistory').onclick = openHistory;
+  $('histClose').onclick = () => $('historyDlg').close();
+  $('detBack').onclick = () => { $('histDetail').classList.add('hidden'); $('histList').classList.remove('hidden'); };
+  $('detTcx').onclick = exportDetailTcx;
+  $('detDelete').onclick = deleteDetail;
+  $('backupExport').onclick = doBackupExport;
+  $('backupImport').onclick = () => $('backupFile').click();
+  $('backupFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) doBackupImport(f); };
+  renderActivity();
+  renderProfileBtn();
+  $('btnProfile').onclick = openProfiles;
+  $('profAdd').onclick = profAdd;
+  $('profRename').onclick = profRename;
+  $('profDelete').onclick = profDelete;
+  $('profClose').onclick = () => $('profDlg').close();
   roam.onLog = log;
   $('routeRestart').onclick = () => { restartRoute(); sentGrade = null; renderRouteInfo(); drawProfile(); };
   $('modeErg').onclick = () => setMode('erg');
@@ -867,12 +1110,6 @@ function initUi() {
     const el = $('log');
     el.classList.toggle('hidden');
     el.textContent = logLines.join('\n');
-  };
-  $('btnLap').onclick = () => {
-    Object.assign(state, { distM: 0, elapsed: 0, energyJ: 0, powerSamples: 0, history: [] });
-    if (state.mode === 'route' && !ride.roam) { restartRoute(); drawProfile(); }
-    track.length = 0; localStorage.removeItem('track');
-    drawChart();
   };
 
   const dlg = $('settings');
