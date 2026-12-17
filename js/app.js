@@ -2,19 +2,19 @@ import {
   UUID, RIDE_ON, ftms, zwiftHub, parseIndoorBikeData, describeFtmsResponse,
   decodeZwiftNotification, DEFAULT_BINDINGS, BTN_LABEL, GEAR_RATIOS, DEFAULT_GEAR,
   equivalentGrade, stepSpeed,
-} from './protocol.js?v=1.4.1';
+} from './protocol.js?v=1.4.2';
 import {
   ride, rideGrade, rideAdvance, initMap, loadPreset, restoreRoute, loadGpxFile, restartRoute,
   startDrawing, finishDrawing, cancelDrawing, setRouteStatus, drawProfile, PRESETS,
   setRoamProfile, pickStartOnMap, clearRoute, undoDrawPoint,
-} from './ride.js?v=1.4.1';
-import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.4.1';
-import { positionAt } from './route.js?v=1.4.1';
-import { buildTcx, saveFile } from './export.js?v=1.4.1';
-import { randomPlace } from './places.js?v=1.4.1';
-import { BTN } from './protocol.js?v=1.4.1';
+} from './ride.js?v=1.4.2';
+import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.4.2';
+import { positionAt } from './route.js?v=1.4.2';
+import { buildTcx, saveFile } from './export.js?v=1.4.2';
+import { randomPlace } from './places.js?v=1.4.2';
+import { BTN } from './protocol.js?v=1.4.2';
 
-const VERSION = '1.4.1';
+const VERSION = '1.4.2';
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -616,11 +616,11 @@ async function beginRandomRoam() {
 
 async function beginRoam(p, { label = '', maxSnap, quiet = false } = {}) {
   try {
-    setRouteStatus(label ? `🎲 ${label} – lade Straßennetz…` : 'Lade Straßennetz…');
+    setRouteStatus(label ? `${label} – lade Straßennetz…` : 'Lade Straßennetz…');
     const prof = await startRoam(p, maxSnap);
     if (!prof) return true; // läuft schon
     setRoamProfile(prof, { start: true });
-    setRouteStatus(label ? `🎲 ${label}` : '');
+    setRouteStatus(label ? label : '');
     sentGrade = null;
     renderRouteInfo(); drawProfile(); applyResistance(true);
     log('Erkunden gestartet', label);
