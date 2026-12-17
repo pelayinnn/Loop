@@ -1,0 +1,27 @@
+<!doctype html><html><head><link rel="stylesheet" href="/vendor/maplibre-gl.css">
+<style>html,body,#map{margin:0;height:100%}</style></head><body><div id="map"></div>
+<script src="/vendor/maplibre-gl.js"></script>
+<script type="module">
+import * as THREE from '/vendor/three-lite.min.js';
+import { createBikeLayer } from '/js/bike3d.js';
+const P = new URLSearchParams(location.search);
+const cam = { zoom: +(P.get('z')||18.6), pitch: +(P.get('p')||72), pad: +(P.get('pad')||0.5), scale: +(P.get('s')||1.6), bearing: +(P.get('b')||30) };
+const ctr = [-5.65535, 43.540904];
+const map = new maplibregl.Map({ container: 'map', style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#c9d8b6' } }] },
+  center: ctr, zoom: cam.zoom, pitch: cam.pitch, bearing: +(P.get('cb')||cam.bearing), maxPitch: 75 });
+window.map = map;
+map.on('load', () => {
+  map.addSource('dem', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 14 });
+  map.setTerrain({ source: 'dem', exaggeration: 1.2 });
+  const d = 0.002; const br = cam.bearing * Math.PI / 180;
+  const line = [[ctr[0] - Math.sin(br) * d / 0.72, ctr[1] - Math.cos(br) * d], [ctr[0] + Math.sin(br) * d / 0.72, ctr[1] + Math.cos(br) * d]];
+  map.addSource('r', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: line } } });
+  map.addLayer({ id: 'r', type: 'line', source: 'r', paint: { 'line-color': '#555', 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 15, 4, 20, 120] } });
+  const bike = createBikeLayer(THREE, { scale: cam.scale });
+  map.addLayer(bike.layer);
+  bike.update({ lngLat: ctr, bearing: cam.bearing, grade: 0, speed: 8, cadence: 90 });
+  const h = map.getContainer().clientHeight;
+  map.jumpTo({ center: ctr, padding: { top: h * cam.pad, bottom: 0, left: 0, right: 0 } });
+  setTimeout(() => { window.done = true; }, 2500);
+});
+</script></body></html>

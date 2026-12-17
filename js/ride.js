@@ -1,5 +1,5 @@
 // 3D-Karte (MapLibre + OpenStreetMap/OpenFreeMap) und Fahrt entlang einer Strecke.
-import { PRESETS, ELEVATION_TILES, fetchRoute, profileFromCoords, positionAt, parseGpx } from './route.js?v=1.4.2';
+import { PRESETS, ELEVATION_TILES, fetchRoute, profileFromCoords, positionAt, parseGpx } from './route.js?v=1.5.0';
 
 const $ = (id) => document.getElementById(id);
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
@@ -102,6 +102,7 @@ export async function initMap() {
       paint: { 'circle-radius': 9, 'circle-color': '#ff6b1a', 'circle-stroke-width': 3, 'circle-stroke-color': '#fff', 'circle-pitch-alignment': 'map' } });
     ride.mapReady = true;
     if (ride.profile) showRouteOnMap(true);
+    addBike(map);
     requestAnimationFrame(frame);
   });
 
@@ -112,6 +113,20 @@ export async function initMap() {
     addDrawPoint(p);
   });
 }
+
+// 3D-Fahrrad (three.js) statt des Punkts; ohne three.js bleibt der Punkt
+let bike = null;
+let bikeBearing = null;
+async function addBike(map) {
+  try {
+    const [THREE, { createBikeLayer }] = await Promise.all([
+      import('../vendor/three-lite.min.js'), import('./bike3d.js?v=1.5.0')]);
+    bike = createBikeLayer(THREE, { scale: BIKE_SCALE });
+    map.addLayer(bike.layer);
+    map.setLayoutProperty('rider', 'visibility', 'none');
+  } catch (e) { ride.onLog('3D-Rad:', e.message); bike = null; }
+}
+const BIKE_SCALE = 3;
 
 function firstSymbolLayer(map) {
   return map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
@@ -136,6 +151,8 @@ export function showRouteOnMap(fit) {
 // Kamera folgt dem Fahrer
 // ---------------------------------------------------------------------------
 let overviewUntil = 0;
+// Verfolgerkamera hinter dem Rad
+const CAM = { zoom: 20, pitch: 70, pad: 0.45 };
 let lastDoneUpdate = 0;
 function frame(now) {
   requestAnimationFrame(frame);
@@ -146,6 +163,11 @@ function frame(now) {
   const extra = ride.finished ? 0 : ride.vMs * Math.min(0.3, (now - ride.lastAdvance) / 1000);
   const pos = positionAt(ride.profile, ride.dist + extra);
   map.getSource('rider').setData({ type: 'Feature', geometry: { type: 'Point', coordinates: pos.lngLat }, properties: {} });
+  if (bike) {
+    if (bikeBearing === null) bikeBearing = pos.bearing;
+    bikeBearing = (bikeBearing + (((pos.bearing - bikeBearing + 540) % 360) - 180) * 0.2 + 360) % 360;
+    bike.update({ lngLat: pos.lngLat, bearing: bikeBearing, grade: pos.grade, speed: ride.finished ? 0 : ride.vMs, cadence: ride.finished ? 0 : ride.cadence || 0 });
+  }
   if (now - lastDoneUpdate > 1000) {
     lastDoneUpdate = now;
     const idx = ride.profile.dist.findIndex((d) => d > ride.dist);
@@ -159,7 +181,7 @@ function frame(now) {
   let diff = ((pos.bearing - ride.smoothBearing + 540) % 360) - 180;
   ride.smoothBearing = (ride.smoothBearing + diff * 0.06 + 360) % 360;
   const h = map.getContainer().clientHeight;
-  map.jumpTo({ center: pos.lngLat, bearing: ride.smoothBearing, pitch: 68, zoom: 16.4, padding: { top: h * 0.4, bottom: 0, left: 0, right: 0 } });
+  map.jumpTo({ center: pos.lngLat, bearing: ride.smoothBearing, pitch: CAM.pitch, zoom: CAM.zoom, padding: { top: h * CAM.pad, bottom: 0, left: 0, right: 0 } });
 }
 
 // ---------------------------------------------------------------------------
@@ -319,6 +341,7 @@ export function clearRoute() {
   if (ride.map && ride.mapReady) {
     for (const id of ['route', 'done']) ride.map.getSource(id).setData(emptyLine());
     ride.map.getSource('rider').setData({ type: 'FeatureCollection', features: [] });
+    bike?.hide(); bikeBearing = null;
     ride.map.easeTo({ pitch: 0, bearing: 0, zoom: 12, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 600 });
   }
   const c = document.getElementById('profile');
