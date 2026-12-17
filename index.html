@@ -45,8 +45,10 @@
           </optgroup>
         </select>
         <button id="drawDone" class="primary hidden">Fertig</button>
+        <button id="drawUndo" class="ghost hidden">Punkt zurück</button>
         <button id="drawCancel" class="ghost hidden">Abbrechen</button>
         <button id="routeRestart" class="ghost">Von vorn</button>
+        <button id="routeDelete" class="ghost">Strecke löschen</button>
         <input type="file" id="gpxInput" accept=".gpx,application/gpx+xml,application/octet-stream" hidden>
       </div>
       <div class="map-wrap">
@@ -157,6 +159,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="js/app.js?v=1.3.0"></script>
+  <script type="module" src="js/app.js?v=1.3.1"></script>
 </body>
 </html>

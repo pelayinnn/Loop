@@ -1,5 +1,5 @@
 // 3D-Karte (MapLibre + OpenStreetMap/OpenFreeMap) und Fahrt entlang einer Strecke.
-import { PRESETS, ELEVATION_TILES, fetchRoute, profileFromCoords, positionAt, parseGpx } from './route.js?v=1.3.0';
+import { PRESETS, ELEVATION_TILES, fetchRoute, profileFromCoords, positionAt, parseGpx } from './route.js?v=1.3.1';
 
 const $ = (id) => document.getElementById(id);
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
@@ -310,4 +310,23 @@ export function setRoamProfile(profile, { start = false } = {}) {
 export function pickStartOnMap(cb) {
   ride.pickStart = cb;
   ride.map?.easeTo({ pitch: 0, bearing: 0, zoom: Math.max(ride.map.getZoom(), 13), padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 600 });
+}
+
+/** Aktuelle Strecke entfernen (auch gespeicherte) */
+export function clearRoute() {
+  ride.profile = null; ride.roam = false; ride.dist = 0; ride.finished = false; ride.name = '';
+  localStorage.removeItem('route'); localStorage.removeItem('rideDist');
+  if (ride.map && ride.mapReady) {
+    for (const id of ['route', 'done']) ride.map.getSource(id).setData(emptyLine());
+    ride.map.getSource('rider').setData({ type: 'FeatureCollection', features: [] });
+    ride.map.easeTo({ pitch: 0, bearing: 0, zoom: 12, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 600 });
+  }
+  const c = document.getElementById('profile');
+  c?.getContext('2d').clearRect(0, 0, c.width, c.height);
+}
+
+/** Beim Zeichnen den letzten Punkt entfernen */
+export function undoDrawPoint() {
+  ride.drawPoints.pop();
+  ride.drawMarkers.pop()?.remove();
 }

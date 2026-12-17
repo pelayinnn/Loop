@@ -2,18 +2,18 @@ import {
   UUID, RIDE_ON, ftms, zwiftHub, parseIndoorBikeData, describeFtmsResponse,
   decodeZwiftNotification, DEFAULT_BINDINGS, BTN_LABEL, GEAR_RATIOS, DEFAULT_GEAR,
   equivalentGrade, stepSpeed,
-} from './protocol.js?v=1.3.0';
+} from './protocol.js?v=1.3.1';
 import {
   ride, rideGrade, rideAdvance, initMap, loadPreset, restoreRoute, loadGpxFile, restartRoute,
   startDrawing, finishDrawing, cancelDrawing, setRouteStatus, drawProfile, PRESETS,
-  setRoamProfile, pickStartOnMap,
-} from './ride.js?v=1.3.0';
-import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.3.0';
-import { positionAt } from './route.js?v=1.3.0';
-import { buildTcx, saveFile } from './export.js?v=1.3.0';
-import { BTN } from './protocol.js?v=1.3.0';
+  setRoamProfile, pickStartOnMap, clearRoute, undoDrawPoint,
+} from './ride.js?v=1.3.1';
+import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.3.1';
+import { positionAt } from './route.js?v=1.3.1';
+import { buildTcx, saveFile } from './export.js?v=1.3.1';
+import { BTN } from './protocol.js?v=1.3.1';
 
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -788,7 +788,9 @@ function initUi() {
   const showDrawButtons = (on) => {
     $('drawDone').classList.toggle('hidden', !on);
     $('drawCancel').classList.toggle('hidden', !on);
+    $('drawUndo').classList.toggle('hidden', !on);
     $('routeRestart').classList.toggle('hidden', on);
+    $('routeDelete').classList.toggle('hidden', on);
   };
   $('routeSelect').onchange = (e) => {
     const v = e.target.value;
@@ -821,6 +823,15 @@ function initUi() {
   };
   $('drawDone').onclick = () => { showDrawButtons(false); finishDrawing().catch(routeErr); };
   $('drawCancel').onclick = () => { showDrawButtons(false); cancelDrawing(); };
+  $('drawUndo').onclick = undoDrawPoint;
+  $('routeDelete').onclick = () => {
+    if (!ride.profile) { setRouteStatus('Keine Strecke geladen.'); return; }
+    if (!confirm(`Strecke „${ride.name}“ löschen?`)) return;
+    stopRoam(); clearRoute(); sentGrade = null;
+    renderRouteInfo(); renderRoamHud();
+    setRouteStatus('Strecke gelöscht. Wähle oben eine neue.');
+    applyResistance(true);
+  };
   $('turnLeft').onclick = () => chooseTurn('left');
   $('turnStraight').onclick = () => chooseTurn('straight');
   $('turnRight').onclick = () => chooseTurn('right');
