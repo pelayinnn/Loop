@@ -2,32 +2,32 @@ import {
   UUID, RIDE_ON, ftms, zwiftHub, parseIndoorBikeData, describeFtmsResponse,
   decodeZwiftNotification, DEFAULT_BINDINGS, BTN_LABEL, GEAR_RATIOS, DEFAULT_GEAR,
   equivalentGrade, stepSpeed,
-} from './protocol.js?v=1.9.0';
+} from './protocol.js?v=1.10.0';
 import {
   ride, rideGrade, rideAdvance, initMap, loadPreset, restoreRoute, loadGpxFile, restartRoute,
   startDrawing, finishDrawing, cancelDrawing, setRouteStatus, drawProfile, PRESETS,
   setRoamProfile, pickStartOnMap, clearRoute, undoDrawPoint,
   zoomBy,
-} from './ride.js?v=1.9.0';
-import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.9.0';
-import { positionAt } from './route.js?v=1.9.0';
-import { buildTcx, saveFile } from './export.js?v=1.9.0';
-import { randomPlace } from './places.js?v=1.9.0';
-import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.9.0';
-import { getSession, signIn, signUp, signOut, sync as cloudSync, markDeleted } from './cloud.js?v=1.9.0';
-import { every } from './ticker.js?v=1.9.0';
-import { playReplay } from './replay.js?v=1.9.0';
-import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.9.0';
-import { BTN } from './protocol.js?v=1.9.0';
+} from './ride.js?v=1.10.0';
+import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.10.0';
+import { positionAt } from './route.js?v=1.10.0';
+import { buildTcx, saveFile } from './export.js?v=1.10.0';
+import { randomPlace } from './places.js?v=1.10.0';
+import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.10.0';
+import { getSession, signIn, signUp, signOut, sync as cloudSync, markDeleted } from './cloud.js?v=1.10.0';
+import { every } from './ticker.js?v=1.10.0';
+import { playReplay } from './replay.js?v=1.10.0';
+import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.10.0';
+import { BTN } from './protocol.js?v=1.10.0';
 
-const VERSION = '1.9.0';
+const VERSION = '1.10.0';
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 
 // ---------------------------------------------------------------------------
 // Einstellungen
 // ---------------------------------------------------------------------------
-const DEFAULTS = { riderKg: 75, bikeKg: 9, engine: 'auto', ring: 34, cog: 14, ergStep: 10, gradeStep: 0.5 };
+const DEFAULTS = { riderKg: 75, bikeKg: 9, engine: 'auto', ring: 34, cog: 14, ergStep: 10, gradeStep: 0.5, gearScale: 125 };
 const profiles = loadProfiles();
 const profile = profiles.current;
 const firstProfileId = profiles.list[0].id;
@@ -50,8 +50,20 @@ const state = {
 };
 
 /** Steigung, die gerade gilt: aus der Strecke oder manuell */
+// Übersetzung des aktuellen Gangs, mit einstellbarer Härte (Einstellungen → „Gänge“)
+function gearRatio(g = state.gear) { return GEAR_RATIOS[g - 1] * (settings.gearScale || 100) / 100; }
+
+// Steigung der Strecke ändert sich am Trainer nur sanft (max. 0,4 % pro Sekunde)
+let smoothRouteGrade = null;
+function stepRouteGrade(dt) {
+  if (!ride.profile) { smoothRouteGrade = null; return; }
+  const target = rideGrade();
+  if (smoothRouteGrade === null) { smoothRouteGrade = target; return; }
+  const maxStep = 0.4 * dt;
+  smoothRouteGrade += Math.max(-maxStep, Math.min(maxStep, target - smoothRouteGrade));
+}
 function effectiveGrade() {
-  if (state.mode === 'route') return ride.profile ? rideGrade() : 0;
+  if (state.mode === 'route') return ride.profile ? Math.round((smoothRouteGrade ?? rideGrade()) * 10) / 10 : 0;
   if (state.mode === 'sim') return state.grade;
   return 0;
 }
@@ -298,7 +310,7 @@ async function doApplyResistance(gradeOnly = false) {
       return;
     }
     if (useNative()) {
-      const ratio = GEAR_RATIOS[state.gear - 1];
+      const ratio = gearRatio();
       const grade = Math.max(-10, Math.min(20, effectiveGrade()));
       sentGrade = grade;
       // Zwift sendet zuerst eine Steigung – vorher greifen Gangbefehle nicht
@@ -321,7 +333,7 @@ async function doApplyResistance(gradeOnly = false) {
 
 function currentFtmsGrade() {
   return equivalentGrade({
-    virtualRatio: GEAR_RATIOS[state.gear - 1],
+    virtualRatio: gearRatio(),
     physicalRatio: settings.ring / settings.cog,
     roadGradePct: effectiveGrade(),
     cadence: state.cadence,
@@ -580,6 +592,7 @@ every(250, () => {
   if (state.mode === 'route') {
     ride.cadence = act.status === 'paused' ? 0 : state.cadence;
     rideAdvance(dt, act.status === 'paused' ? 0 : state.vMs);
+    stepRouteGrade(dt);
     // Steigung der Strecke an den Trainer geben, sobald sie sich merklich ändert
     const g = effectiveGrade();
     if (sentGrade === null || Math.abs(g - sentGrade) >= 0.3) {
@@ -976,10 +989,19 @@ function chooseTurn(dir) {
     return;
   }
   if (roam.options && !roam.options[dir]) return; // gibt es hier nicht
-  roam.choice = roam.choice === dir ? null : dir;
+  const many = roam.options?.[dir + 's'];
+  if (roam.choice === dir && many && many.length > 1 && (roam.choiceIdx || 0) < many.length - 1) roam.choiceIdx = (roam.choiceIdx || 0) + 1;
+  else if (roam.choice === dir) { roam.choice = null; roam.choiceIdx = 0; }
+  else { roam.choice = dir; roam.choiceIdx = 0; }
   renderRoamHud();
 }
 
+function choiceHint() {
+  const many = roam.options?.[roam.choice + 's'];
+  if (!many || many.length < 2) return '';
+  const side = roam.choice === 'left' ? 'links' : 'rechts';
+  return ` · ${(roam.choiceIdx || 0) + 1}. Abzweig ${side} von ${many.length} (nochmal drücken = nächster)`;
+}
 function renderRoamHud() {
   const on = state.mode === 'route' && roam.active && ride.roam;
   $('roamHud').classList.toggle('hidden', !on);
@@ -993,7 +1015,7 @@ function renderRoamHud() {
   }
   const left = Math.max(0, Math.round(ride.profile.total - ride.dist));
   $('roamNext').textContent = o.deadEnd ? `Sackgasse in ${left} m – es wird gewendet`
-    : `Kreuzung in ${left} m${roam.choice ? '' : ' · ohne Wahl: ' + ({ left: 'links', right: 'rechts', straight: 'geradeaus' }[auto] || '')}`;
+    : `Kreuzung in ${left} m${roam.choice ? choiceHint() : ' · ohne Wahl: ' + ({ left: 'links', right: 'rechts', straight: 'geradeaus' }[auto] || '')}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1024,7 +1046,7 @@ function renderControls(flash = false) {
   $('panelSim').classList.toggle('hidden', state.mode === 'erg');
   $('panelErg').classList.toggle('hidden', state.mode !== 'erg');
   $('gearNum').textContent = state.gear;
-  const ratio = GEAR_RATIOS[state.gear - 1];
+  const ratio = gearRatio();
   const how = !trainer.cp && !DEMO ? 'Trainer nicht verbunden' : (useNative() ? 'nativ im Trainer' : 'simuliert über Steigung');
   if (state.mode === 'route') renderRouteInfo();
   $('gearSub').textContent = `Übersetzung ${ratio.toFixed(2).replace('.', ',')} · ${how}`;
@@ -1105,7 +1127,7 @@ function startDemo() {
     if (state.mode === 'erg') state.power = state.ergTarget + Math.round(Math.random() * 10 - 5);
     else {
       // Leistung, die man im aktuellen Gang bei dieser Trittfrequenz bräuchte
-      const v = (state.cadence / 60) * GEAR_RATIOS[state.gear - 1] * 2.105;
+      const v = (state.cadence / 60) * gearRatio() * 2.105;
       const m = settings.riderKg + settings.bikeKg;
       const f = m * 9.81 * (effectiveGrade() / 100 + 0.004) + 0.5 * 1.225 * 0.32 * v * v;
       state.power = Math.max(0, Math.round(f * v));
@@ -1131,7 +1153,7 @@ function initUi() {
   $('modeSim').onclick = () => setMode('sim');
   $('modeRoute').onclick = () => setMode('route');
   ride.onLog = log;
-  ride.onRouteChange = () => { sentGrade = null; renderRouteInfo(); drawProfile(); applyResistance(true); };
+  ride.onRouteChange = () => { sentGrade = null; if (!ride.roam) smoothRouteGrade = null; renderRouteInfo(); drawProfile(); applyResistance(true); };
   $('presetGroup').innerHTML = PRESETS.map((p) => `<option value="${p.id}">${p.name}</option>`).join('');
   const routeErr = (e) => { log('Strecke:', e.message); setRouteStatus('Fehler: ' + e.message); };
   const showDrawButtons = (on) => {
@@ -1240,7 +1262,7 @@ function initUi() {
   };
 
   const dlg = $('settings');
-  const fields = { sRider: 'riderKg', sBike: 'bikeKg', sEngine: 'engine', sRing: 'ring', sCog: 'cog', sErgStep: 'ergStep', sGradeStep: 'gradeStep' };
+  const fields = { sRider: 'riderKg', sBike: 'bikeKg', sEngine: 'engine', sRing: 'ring', sCog: 'cog', sErgStep: 'ergStep', sGradeStep: 'gradeStep', sGearScale: 'gearScale' };
   $('btnSettings').onclick = () => {
     for (const [id, k] of Object.entries(fields)) $(id).value = settings[k];
     dlg.showModal();

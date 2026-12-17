@@ -1,13 +1,13 @@
 // Freie Fahrt: an einem Punkt starten und an jeder Kreuzung links / geradeaus / rechts wählen.
 // Straßennetz kommt live aus OpenStreetMap (Overpass API).
-import { haversine, bearing, resample, fetchElevations, buildProfile } from './route.js?v=1.9.0';
-import { decodeLayer } from './mvt.js?v=1.9.0';
+import { haversine, bearing, resample, fetchElevations, buildProfile } from './route.js?v=1.10.0';
+import { decodeLayer } from './mvt.js?v=1.10.0';
 
 // Straßen aus denselben Vektorkacheln wie die Karte (OpenFreeMap, Zoom 14) – schneller CDN, kein Überlastungsproblem.
 const TILEJSON = 'https://tiles.openfreemap.org/planet';
 const Z = 14;
-const ROAD_CLASSES = new Set(['trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'busway']);
-const CLASS_LABEL = { trunk: 'Fernstraße', primary: 'Hauptstraße', secondary: 'Landstraße', tertiary: 'Nebenstraße', minor: 'Straße', service: 'Zufahrt' };
+const ROAD_CLASSES = new Set(['trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'busway', 'track', 'path']);
+const CLASS_LABEL = { trunk: 'Fernstraße', primary: 'Hauptstraße', secondary: 'Landstraße', tertiary: 'Nebenstraße', minor: 'Straße', service: 'Zufahrt', track: 'Wirtschaftsweg', path: 'Radweg' };
 
 // ---------------------------------------------------------------------------
 // Graph (rein, testbar)
@@ -110,12 +110,16 @@ export function junctionOptions(g, prev, node) {
   const inB = bearing(g.nodes.get(prev), g.nodes.get(node));
   const outs = [...g.adj.get(node).keys()].filter((n) => n !== prev)
     .map((n) => ({ id: n, rel: norm180(edgeBearing(g, node, n) - inB) }))
-    .filter((o) => Math.abs(o.rel) < 160);
+    .filter((o) => Math.abs(o.rel) < 172);
   const opt = {};
-  const closest = (list, target) => [...list].sort((x, y) => Math.abs(x.rel - target) - Math.abs(y.rel - target))[0]?.id;
+  const sorted = (list, target) => [...list].sort((x, y) => Math.abs(x.rel - target) - Math.abs(y.rel - target)).map((o) => o.id);
+  const closest = (list, target) => sorted(list, target)[0];
   opt.straight = closest(outs.filter((o) => Math.abs(o.rel) <= 40), 0);
-  opt.left = closest(outs.filter((o) => o.rel < -25 && o.id !== opt.straight), -90);
-  opt.right = closest(outs.filter((o) => o.rel > 25 && o.id !== opt.straight), 90);
+  // Mehrere Abzweige auf einer Seite: alle wählbar (nochmal drücken = nächster)
+  opt.lefts = sorted(outs.filter((o) => o.rel < -25 && o.id !== opt.straight), -90);
+  opt.rights = sorted(outs.filter((o) => o.rel > 25 && o.id !== opt.straight), 90);
+  opt.left = opt.lefts[0];
+  opt.right = opt.rights[0];
   opt.auto = opt.straight ?? closest(outs, 0);
   opt.count = outs.length;
   return opt;
@@ -170,6 +174,7 @@ async function loadTile(g, tx, ty) {
     const cls = f.props.class;
     if (!ROAD_CLASSES.has(cls)) continue;
     if (cls === 'service' && f.props.service) continue; // Parkplätze, Einfahrten
+    if (cls === 'path' && f.props.subclass !== 'cycleway') continue; // nur Radwege, keine Fußwege
     for (const line of f.lines) {
       for (const part of clipLine(line, extent)) {
         addLine(g, part.map(([x, y]) => pxToLngLat(tx, ty, x, y, extent)), CLASS_LABEL[cls] || '');
@@ -246,8 +251,8 @@ async function takeJunction() {
   const o = roam.options;
   let next;
   if (o.deadEnd) next = roam.prev; // wenden
-  else next = (roam.choice && o[roam.choice]) || o.auto;
-  roam.choice = null;
+  else next = (roam.choice && (o[roam.choice + 's']?.[roam.choiceIdx || 0] ?? o[roam.choice])) || o.auto;
+  roam.choice = null; roam.choiceIdx = 0;
   pushPoint(g.nodes.get(next), next, g.adj.get(roam.cur).get(next));
   roam.prev = roam.cur; roam.cur = next;
   await extendToJunction();

@@ -1,5 +1,5 @@
 // 3D-Karte (MapLibre + OpenStreetMap/OpenFreeMap) und Fahrt entlang einer Strecke.
-import { PRESETS, ELEVATION_TILES, fetchRoute, profileFromCoords, positionAt, parseGpx } from './route.js?v=1.9.0';
+import { PRESETS, ELEVATION_TILES, fetchRoute, profileFromCoords, positionAt, parseGpx } from './route.js?v=1.10.0';
 
 const $ = (id) => document.getElementById(id);
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
@@ -20,11 +20,17 @@ export const ride = {
   smoothBearing: null,
 };
 
+// Steigung als Mittel über ~100 m (40 m zurück, 60 m voraus): kurze Buckel zählen nicht
+export const GRADE_WINDOW = { back: 40, ahead: 60 };
 export function rideGrade() {
-  if (!ride.profile) return 0;
-  // Mittel über die nächsten ~20 m, damit sich der Widerstand nicht hektisch ändert
-  const g = (positionAt(ride.profile, ride.dist).grade + positionAt(ride.profile, ride.dist + 20).grade) / 2;
-  return Math.round(g * 10) / 10;
+  const p = ride.profile;
+  if (!p) return 0;
+  let a = ride.dist - GRADE_WINDOW.back; let b = ride.dist + GRADE_WINDOW.ahead;
+  if (a < 0) { b = Math.min(p.total, b - a); a = 0; }
+  if (b > p.total) { a = Math.max(0, a - (b - p.total)); b = p.total; }
+  if (b - a < 20) return 0;
+  const g = ((positionAt(p, b).ele - positionAt(p, a).ele) / (b - a)) * 100;
+  return Math.max(-20, Math.min(25, g));
 }
 
 /** Wird jede Simulationsrunde aufgerufen */
@@ -137,7 +143,7 @@ let bikeBearing = null;
 async function addBike(map) {
   try {
     const [THREE, { createBikeLayer }] = await Promise.all([
-      import('../vendor/three-lite.min.js'), import('./bike3d.js?v=1.9.0')]);
+      import('../vendor/three-lite.min.js'), import('./bike3d.js?v=1.10.0')]);
     bike = createBikeLayer(THREE, { scale: BIKE_SCALE });
     map.addLayer(bike.layer);
     map.setLayoutProperty('rider', 'visibility', 'none');

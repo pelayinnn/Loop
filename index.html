@@ -220,6 +220,10 @@
       </label>
       <fieldset>
         <legend>Echte Übersetzung am Trainer (nur für „Simuliert“)</legend>
+        <label>Gänge <select id="sGearScale">
+          <option value="100">normal (wie Zwift)</option><option value="115">etwas schwerer</option>
+          <option value="125">schwerer</option><option value="140">deutlich schwerer</option><option value="160">sehr schwer</option>
+        </select></label>
         <label>Kettenblatt <input id="sRing" type="number" min="20" max="60"></label>
         <label>Ritzel <input id="sCog" type="number" min="10" max="36"></label>
       </fieldset>
@@ -232,6 +236,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="js/app.js?v=1.9.0"></script>
+  <script type="module" src="js/app.js?v=1.10.0"></script>
 </body>
 </html>
