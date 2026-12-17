@@ -93,3 +93,31 @@ dialog fieldset { border: 1px solid var(--card2); border-radius: 10px; margin: 1
   .round { width: 70px; height: 70px; }
   .gear-num { font-size: 52px; }
 }
+
+/* Strecke / 3D-Karte */
+.route-bar { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.route-bar select { flex: 1; min-width: 180px; font: inherit; background: var(--card2); color: var(--text); border: 0; border-radius: 12px; padding: 10px; }
+.map-wrap { position: relative; height: 52vh; min-height: 300px; border-radius: 16px; overflow: hidden; background: #2a3140; }
+#map { position: absolute; inset: 0; }
+.map-overlay { position: absolute; top: 10px; left: 10px; display: flex; gap: 8px; align-items: stretch; pointer-events: none; }
+.r-grade, .r-info { background: rgba(14,17,22,.78); border-radius: 12px; padding: 6px 12px; display: flex; align-items: center; }
+.r-grade { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.r-grade small { font-size: 16px; margin-left: 2px; color: var(--muted); }
+.r-info { font-size: 14px; color: #d6dbe4; }
+.route-status { position: absolute; left: 10px; right: 10px; bottom: 34px; background: rgba(14,17,22,.85); border-radius: 12px; padding: 10px 14px; font-size: 14px; }
+#profile { width: 100%; height: 60px; display: block; margin: 8px 0 4px; background: var(--card); border-radius: 12px; }
+.draw-pt { width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #111; font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center; border: 2px solid #fff; }
+body.route-mode .metrics { grid-template-columns: repeat(7, 1fr); grid-template-rows: auto; }
+body.route-mode .metric { padding: 8px 4px; }
+body.route-mode .metric.big { grid-row: auto; grid-column: span 1; }
+body.route-mode .metric .val, body.route-mode .metric.big .val { font-size: 30px; }
+body.route-mode .modes { margin: 8px 0; }
+body.route-mode .mode { padding: 10px; }
+body.route-mode .panel { padding: 10px; }
+body.route-mode .round { width: 64px; height: 64px; font-size: 32px; }
+body.route-mode .gear-num { font-size: 44px; }
+body.route-mode #gradeBox, body.route-mode #chart { display: none; }
+@media (max-width: 760px) {
+  body.route-mode .metrics { grid-template-columns: repeat(4, 1fr); }
+  body.route-mode .metric .val, body.route-mode .metric.big .val { font-size: 24px; }
+}

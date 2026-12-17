@@ -1,0 +1,286 @@
+// 3D-Karte (MapLibre + OpenStreetMap/OpenFreeMap) und Fahrt entlang einer Strecke.
+import { PRESETS, ELEVATION_TILES, fetchRoute, profileFromCoords, positionAt, parseGpx } from './route.js';
+
+const $ = (id) => document.getElementById(id);
+const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+
+export const ride = {
+  profile: null,
+  name: '',
+  dist: 0, // gefahrene Meter auf der Strecke
+  lastAdvance: performance.now(),
+  vMs: 0,
+  map: null,
+  mapReady: false,
+  drawing: false,
+  drawPoints: [],
+  drawMarkers: [],
+  onLog: () => {},
+  onRouteChange: () => {},
+  smoothBearing: null,
+};
+
+export function rideGrade() {
+  if (!ride.profile) return 0;
+  // Mittel über die nächsten ~20 m, damit sich der Widerstand nicht hektisch ändert
+  const g = (positionAt(ride.profile, ride.dist).grade + positionAt(ride.profile, ride.dist + 20).grade) / 2;
+  return Math.round(g * 10) / 10;
+}
+
+/** Wird jede Simulationsrunde aufgerufen */
+export function rideAdvance(dt, vMs) {
+  ride.vMs = vMs;
+  ride.lastAdvance = performance.now();
+  if (!ride.profile) return;
+  ride.dist += vMs * dt;
+  if (ride.dist >= ride.profile.total) {
+    ride.dist = ride.profile.total;
+    ride.finished = true;
+  }
+  if (Math.random() < 0.05) localStorage.setItem('rideDist', String(Math.round(ride.dist)));
+}
+
+// ---------------------------------------------------------------------------
+// Karte
+// ---------------------------------------------------------------------------
+function loadScript(src) {
+  return new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = res; s.onerror = () => rej(new Error('Laden fehlgeschlagen: ' + src));
+    document.head.appendChild(s);
+  });
+}
+
+export async function initMap() {
+  if (ride.map) { ride.map.resize(); return; }
+  const css = document.createElement('link');
+  css.rel = 'stylesheet'; css.href = 'vendor/maplibre-gl.css';
+  document.head.appendChild(css);
+  await loadScript('vendor/maplibre-gl.js');
+  const maplibregl = window.maplibregl;
+
+  const map = new maplibregl.Map({
+    container: 'map',
+    style: STYLE,
+    center: [6.03, 45.06],
+    zoom: 12,
+    pitch: 0,
+    maxPitch: 75,
+    attributionControl: { compact: true },
+  });
+  ride.map = map;
+  map.on('error', (e) => ride.onLog('Karte:', e.error?.message || e.message || 'Fehler'));
+
+  map.on('load', () => {
+    map.addSource('dem', {
+      type: 'raster-dem',
+      tiles: [ELEVATION_TILES],
+      encoding: 'terrarium',
+      tileSize: 256,
+      maxzoom: 14,
+      attribution: 'Höhe: Mapzen/AWS Terrain Tiles',
+    });
+    map.setTerrain({ source: 'dem', exaggeration: 1.2 });
+    try {
+      map.addLayer({ id: 'hillshade', type: 'hillshade', source: 'dem', paint: { 'hillshade-exaggeration': 0.35 } },
+        firstSymbolLayer(map));
+    } catch { /* optional */ }
+    try { map.setSky({ 'sky-color': '#7fb2e6', 'horizon-color': '#dfe9f3', 'fog-color': '#dfe9f3', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.7, 'fog-ground-blend': 0.6 }); } catch { /* ältere Versionen */ }
+
+    map.addSource('route', { type: 'geojson', data: emptyLine() });
+    map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4, 16, 14] } });
+    map.addLayer({ id: 'route', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': '#ff6b1a', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.5, 16, 9] } });
+    map.addSource('done', { type: 'geojson', data: emptyLine() });
+    map.addLayer({ id: 'done', type: 'line', source: 'done', layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': '#2e86de', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.5, 16, 9] } });
+    map.addSource('rider', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    map.addLayer({ id: 'rider', type: 'circle', source: 'rider',
+      paint: { 'circle-radius': 9, 'circle-color': '#ff6b1a', 'circle-stroke-width': 3, 'circle-stroke-color': '#fff', 'circle-pitch-alignment': 'map' } });
+    ride.mapReady = true;
+    if (ride.profile) showRouteOnMap(true);
+    requestAnimationFrame(frame);
+  });
+
+  map.on('click', (e) => {
+    if (!ride.drawing) return;
+    addDrawPoint([e.lngLat.lng, e.lngLat.lat]);
+  });
+}
+
+function firstSymbolLayer(map) {
+  return map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
+}
+const emptyLine = () => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: [] }, properties: {} });
+
+function showRouteOnMap(fit) {
+  const map = ride.map;
+  if (!map || !ride.mapReady || !ride.profile) return;
+  map.getSource('route').setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: ride.profile.points }, properties: {} });
+  if (fit) {
+    const b = new window.maplibregl.LngLatBounds();
+    ride.profile.points.forEach((p) => b.extend(p));
+    map.fitBounds(b, { padding: 40, pitch: 45, duration: 0 });
+    overviewUntil = performance.now() + 2500;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Kamera folgt dem Fahrer
+// ---------------------------------------------------------------------------
+let overviewUntil = 0;
+let lastDoneUpdate = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const map = ride.map;
+  if (!map || !ride.profile || ride.drawing || document.hidden) return;
+  if ($('map').offsetParent === null) return; // nicht sichtbar
+  // zwischen den Simulationstakten weiterrechnen, damit es flüssig wirkt
+  const extra = ride.finished ? 0 : ride.vMs * Math.min(0.3, (now - ride.lastAdvance) / 1000);
+  const pos = positionAt(ride.profile, ride.dist + extra);
+  map.getSource('rider').setData({ type: 'Feature', geometry: { type: 'Point', coordinates: pos.lngLat }, properties: {} });
+  if (now - lastDoneUpdate > 1000) {
+    lastDoneUpdate = now;
+    const idx = ride.profile.dist.findIndex((d) => d > ride.dist);
+    const done = ride.profile.points.slice(0, idx < 0 ? undefined : idx).concat([pos.lngLat]);
+    map.getSource('done').setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: done }, properties: {} });
+    drawProfile();
+  }
+  if (now < overviewUntil) return;
+  // Richtung sanft nachführen
+  if (ride.smoothBearing === null) ride.smoothBearing = pos.bearing;
+  let diff = ((pos.bearing - ride.smoothBearing + 540) % 360) - 180;
+  ride.smoothBearing = (ride.smoothBearing + diff * 0.06 + 360) % 360;
+  const h = map.getContainer().clientHeight;
+  map.jumpTo({ center: pos.lngLat, bearing: ride.smoothBearing, pitch: 68, zoom: 16.4, padding: { top: h * 0.4, bottom: 0, left: 0, right: 0 } });
+}
+
+// ---------------------------------------------------------------------------
+// Höhenprofil
+// ---------------------------------------------------------------------------
+export function drawProfile() {
+  const c = $('profile');
+  const p = ride.profile;
+  if (!c || !p || c.offsetParent === null) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth; const h = c.clientHeight;
+  if (c.width !== w * dpr) { c.width = w * dpr; c.height = h * dpr; }
+  const ctx = c.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const min = Math.min(...p.ele); const max = Math.max(...p.ele);
+  const span = Math.max(50, max - min);
+  const X = (d) => (d / p.total) * w;
+  const Y = (e) => h - 4 - ((e - min) / span) * (h - 12);
+  const step = Math.max(1, Math.floor(p.dist.length / w));
+  ctx.beginPath(); ctx.moveTo(0, h);
+  for (let i = 0; i < p.dist.length; i += step) ctx.lineTo(X(p.dist[i]), Y(p.ele[i]));
+  ctx.lineTo(w, h); ctx.closePath();
+  ctx.fillStyle = 'rgba(138,148,166,0.35)'; ctx.fill();
+  // gefahrener Teil
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, X(ride.dist), h); ctx.clip();
+  ctx.fillStyle = 'rgba(255,107,26,0.55)'; ctx.fill(); ctx.restore();
+  const pos = positionAt(p, ride.dist);
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(X(ride.dist), Y(pos.ele), 4, 0, Math.PI * 2); ctx.fill();
+}
+
+// ---------------------------------------------------------------------------
+// Strecke laden
+// ---------------------------------------------------------------------------
+export async function loadCoords(coords, name, { keepDist = false } = {}) {
+  setRouteStatus('Lade Höhendaten…');
+  const profile = await profileFromCoords(coords, (f) => setRouteStatus(`Lade Höhendaten… ${Math.round(f * 100)} %`));
+  ride.profile = profile;
+  ride.name = name;
+  ride.finished = false;
+  ride.smoothBearing = null;
+  if (!keepDist) ride.dist = 0;
+  ride.dist = Math.min(ride.dist, profile.total);
+  localStorage.setItem('route', JSON.stringify({ name, coords: simplify(coords) }));
+  localStorage.setItem('rideDist', String(Math.round(ride.dist)));
+  setRouteStatus('');
+  showRouteOnMap(true);
+  ride.onRouteChange();
+  ride.onLog(`Strecke „${name}“: ${(profile.total / 1000).toFixed(1)} km, ${Math.round(profile.gain)} hm`);
+}
+
+// Für localStorage: Punkte näher als 5 m weglassen
+function simplify(coords) {
+  const out = [coords[0]];
+  for (const c of coords) {
+    const l = out[out.length - 1];
+    if (Math.abs(c[0] - l[0]) + Math.abs(c[1] - l[1]) > 0.00005) out.push([+c[0].toFixed(6), +c[1].toFixed(6)]);
+  }
+  return out;
+}
+
+export async function loadPreset(id) {
+  const p = PRESETS.find((x) => x.id === id);
+  if (!p) return;
+  setRouteStatus('Berechne Route…');
+  const coords = await fetchRoute(p.points, p.profile);
+  await loadCoords(coords, p.name);
+}
+
+export async function restoreRoute() {
+  const saved = JSON.parse(localStorage.getItem('route') || 'null');
+  if (!saved?.coords?.length) return false;
+  ride.dist = Number(localStorage.getItem('rideDist')) || 0;
+  await loadCoords(saved.coords, saved.name, { keepDist: true });
+  return true;
+}
+
+export async function loadGpxFile(file) {
+  const { name, coords } = parseGpx(await file.text());
+  await loadCoords(coords, name || file.name.replace(/\.gpx$/i, ''));
+}
+
+export function restartRoute() {
+  ride.dist = 0; ride.finished = false; ride.smoothBearing = null;
+  localStorage.setItem('rideDist', '0');
+}
+
+// ---------------------------------------------------------------------------
+// Eigene Strecke zeichnen
+// ---------------------------------------------------------------------------
+export function startDrawing() {
+  ride.drawing = true;
+  ride.drawPoints = [];
+  ride.map?.easeTo({ pitch: 0, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 600 });
+  setRouteStatus('Tippe Punkte auf die Karte (Start, Zwischenpunkte, Ziel), dann „Fertig“.');
+}
+
+function addDrawPoint(p) {
+  ride.drawPoints.push(p);
+  const el = document.createElement('div');
+  el.className = 'draw-pt';
+  el.textContent = ride.drawPoints.length;
+  ride.drawMarkers.push(new window.maplibregl.Marker({ element: el }).setLngLat(p).addTo(ride.map));
+}
+
+export function cancelDrawing() {
+  ride.drawing = false;
+  ride.drawMarkers.forEach((m) => m.remove());
+  ride.drawMarkers = [];
+  setRouteStatus('');
+}
+
+export async function finishDrawing() {
+  const pts = ride.drawPoints.slice();
+  if (pts.length < 2) { setRouteStatus('Mindestens zwei Punkte setzen.'); return; }
+  cancelDrawing();
+  setRouteStatus('Berechne Fahrradroute…');
+  const coords = await fetchRoute(pts, 'bike');
+  await loadCoords(coords, 'Eigene Strecke');
+}
+
+export function setRouteStatus(t) {
+  const el = $('routeStatus');
+  if (!el) return;
+  el.textContent = t;
+  el.classList.toggle('hidden', !t);
+}
+
+export { PRESETS };

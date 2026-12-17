@@ -28,6 +28,32 @@
   <div id="banner" class="banner hidden"></div>
 
   <main>
+    <section id="panelRoute" class="hidden">
+      <div class="route-bar">
+        <select id="routeSelect" aria-label="Strecke">
+          <option value="">Strecke wählen…</option>
+          <optgroup id="presetGroup" label="Bekannte Anstiege"></optgroup>
+          <optgroup label="Eigene">
+            <option value="draw">Auf der Karte zeichnen</option>
+            <option value="gpx">GPX-Datei laden…</option>
+          </optgroup>
+        </select>
+        <button id="drawDone" class="primary hidden">Fertig</button>
+        <button id="drawCancel" class="ghost hidden">Abbrechen</button>
+        <button id="routeRestart" class="ghost">Von vorn</button>
+        <input type="file" id="gpxInput" accept=".gpx,application/gpx+xml,application/octet-stream" hidden>
+      </div>
+      <div class="map-wrap">
+        <div id="map"></div>
+        <div class="map-overlay">
+          <div class="r-grade"><span id="rGrade">0,0</span><small>%</small></div>
+          <div id="rInfo" class="r-info">Keine Strecke</div>
+        </div>
+        <div id="routeStatus" class="route-status hidden"></div>
+      </div>
+      <canvas id="profile"></canvas>
+    </section>
+
     <section class="metrics">
       <div class="metric big"><div class="val" id="mPower">–</div><div class="unit">Watt</div></div>
       <div class="metric"><div class="val" id="mCadence">–</div><div class="unit">U/min</div></div>
@@ -39,7 +65,8 @@
     </section>
 
     <section class="modes">
-      <button id="modeSim" class="mode active">Steigung + Gänge</button>
+      <button id="modeRoute" class="mode">Strecke</button>
+      <button id="modeSim" class="mode active">Freie Fahrt</button>
       <button id="modeErg" class="mode">ERG</button>
     </section>
 
@@ -53,12 +80,14 @@
         </div>
         <button id="gearUp" class="round">+</button>
       </div>
+      <div id="gradeBox">
       <div class="grade">
         <button id="gradeDown" class="round sm">−</button>
         <div class="grade-val"><span id="gradeVal">0,0</span><span class="unit">% Steigung</span></div>
         <button id="gradeUp" class="round sm">+</button>
       </div>
       <input id="gradeSlider" type="range" min="-10" max="20" step="0.5" value="0">
+      </div>
     </section>
 
     <section id="panelErg" class="panel hidden">

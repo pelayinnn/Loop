@@ -50,7 +50,7 @@ Der linke Puck des Click v2 hört laut Community-Berichten nach ca. einer Minute
 
 ```
 python3 -m http.server 8000     # dann http://localhost:8000/?demo
-node --test tests/protocol.test.mjs
+node --test tests/*.mjs
 ```
 
 `?demo` startet einen simulierten Trainer ohne Hardware. Das **Protokoll** unten auf der Seite zeigt alle Bluetooth-Befehle, hilfreich bei Problemen.

@@ -3,8 +3,12 @@ import {
   decodeZwiftNotification, DEFAULT_BINDINGS, BTN_LABEL, GEAR_RATIOS, DEFAULT_GEAR,
   equivalentGrade, stepSpeed,
 } from './protocol.js';
+import {
+  ride, rideGrade, rideAdvance, initMap, loadPreset, restoreRoute, loadGpxFile, restartRoute,
+  startDrawing, finishDrawing, cancelDrawing, setRouteStatus, drawProfile, PRESETS,
+} from './ride.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -19,7 +23,7 @@ const saveSettings = () => localStorage.setItem('settings', JSON.stringify(setti
 // Zustand
 // ---------------------------------------------------------------------------
 const state = {
-  mode: localStorage.getItem('mode') || 'sim', // 'sim' | 'erg'
+  mode: localStorage.getItem('mode') || 'sim', // 'route' | 'sim' | 'erg'
   gear: Number(localStorage.getItem('gear')) || DEFAULT_GEAR,
   grade: 0,
   ergTarget: Number(localStorage.getItem('ergTarget')) || 150,
@@ -28,6 +32,13 @@ const state = {
   lastData: 0,
   history: [], // Leistung pro Sekunde
 };
+
+/** Steigung, die gerade gilt: aus der Strecke oder manuell */
+function effectiveGrade() {
+  if (state.mode === 'route') return ride.profile ? rideGrade() : 0;
+  if (state.mode === 'sim') return state.grade;
+  return 0;
+}
 
 // ---------------------------------------------------------------------------
 // Protokoll
@@ -226,12 +237,16 @@ function useNative() {
 }
 
 /** Throttled, damit schnelles Schalten den Trainer nicht überflutet */
-function applyResistance(immediate = false) {
+function applyResistance(immediate = false, gradeOnly = false) {
   clearTimeout(resistTimer);
-  resistTimer = setTimeout(doApplyResistance, immediate ? 0 : 120);
+  resistTimer = setTimeout(() => doApplyResistance(gradeOnly && !pendingFull), immediate ? 0 : 120);
+  if (!gradeOnly) pendingFull = true;
 }
+let pendingFull = false;
+let sentGrade = null;
 
-async function doApplyResistance() {
+async function doApplyResistance(gradeOnly = false) {
+  pendingFull = false;
   if (DEMO) return;
   if (!trainer.cp || !trainer.device?.gatt.connected) return;
   try {
@@ -241,14 +256,18 @@ async function doApplyResistance() {
     }
     if (useNative()) {
       const ratio = GEAR_RATIOS[state.gear - 1];
+      const grade = Math.max(-10, Math.min(20, effectiveGrade()));
+      sentGrade = grade;
       // Zwift sendet zuerst eine Steigung – vorher greifen Gangbefehle nicht
-      await write(trainer.queue, trainer.zwiftRx, zwiftHub.incline(state.grade), `Steigung ${state.grade}%`);
+      await write(trainer.queue, trainer.zwiftRx, zwiftHub.incline(grade), `Steigung ${grade}%`);
+      if (gradeOnly && nativeInitDone) return;
       await write(trainer.queue, trainer.zwiftRx, zwiftHub.gear(ratio, settings.bikeKg, settings.riderKg), `Gang ${state.gear}`);
       await write(trainer.queue, trainer.zwiftRx, zwiftHub.applyGear(), 'Gang übernehmen');
       nativeInitDone = true;
     } else {
       const g = currentFtmsGrade();
       lastFtmsGrade = g;
+      sentGrade = effectiveGrade();
       // cw=0: Luftwiderstand steckt bereits in der berechneten Steigung
       await write(trainer.queue, trainer.cp, ftms.simulation(g, 0.004, 0), `SIM ${g.toFixed(2)}%`);
     }
@@ -261,7 +280,7 @@ function currentFtmsGrade() {
   return equivalentGrade({
     virtualRatio: GEAR_RATIOS[state.gear - 1],
     physicalRatio: settings.ring / settings.cog,
-    roadGradePct: state.grade,
+    roadGradePct: effectiveGrade(),
     cadence: state.cadence,
     massKg: settings.riderKg + settings.bikeKg,
   });
@@ -269,7 +288,7 @@ function currentFtmsGrade() {
 
 // Im simulierten Modus hängt die Ersatz-Steigung von der Trittfrequenz ab
 setInterval(() => {
-  if (state.mode !== 'sim' || useNative() || !trainer.cp) return;
+  if (state.mode === 'erg' || useNative() || !trainer.cp) return;
   const g = currentFtmsGrade();
   if (lastFtmsGrade === null || Math.abs(g - lastFtmsGrade) >= 0.2) applyResistance();
 }, 2000);
@@ -373,9 +392,9 @@ function doAction(action) {
   switch (action) {
     case 'shiftUp': return state.mode === 'erg' ? changeErg(settings.ergStep) : shift(+1);
     case 'shiftDown': return state.mode === 'erg' ? changeErg(-settings.ergStep) : shift(-1);
-    case 'plus': return state.mode === 'erg' ? changeErg(settings.ergStep) : changeGrade(settings.gradeStep);
-    case 'minus': return state.mode === 'erg' ? changeErg(-settings.ergStep) : changeGrade(-settings.gradeStep);
-    case 'toggleMode': return setMode(state.mode === 'erg' ? 'sim' : 'erg');
+    case 'plus': return state.mode === 'erg' ? changeErg(settings.ergStep) : state.mode === 'sim' ? changeGrade(settings.gradeStep) : undefined;
+    case 'minus': return state.mode === 'erg' ? changeErg(-settings.ergStep) : state.mode === 'sim' ? changeGrade(-settings.gradeStep) : undefined;
+    case 'toggleMode': return setMode(state.mode === 'erg' ? (lastRideMode || 'sim') : 'erg');
   }
 }
 
@@ -403,11 +422,40 @@ function setErg(w) {
   applyResistance();
 }
 
+let lastRideMode = null;
 function setMode(m) {
+  if (m !== 'erg') lastRideMode = m;
   state.mode = m;
   localStorage.setItem('mode', m);
+  sentGrade = null;
   renderControls();
   applyResistance(true);
+  if (m === 'route') enterRouteMode();
+}
+
+let routeInitTried = false;
+async function enterRouteMode() {
+  try {
+    await initMap();
+    if (!ride.profile && !routeInitTried) {
+      routeInitTried = true;
+      if (!(await restoreRoute())) setRouteStatus('Wähle oben eine Strecke aus.');
+    }
+    drawProfile();
+  } catch (e) {
+    log('Karte:', e.message);
+    setRouteStatus('Karte konnte nicht geladen werden: ' + e.message);
+  }
+}
+
+function renderRouteInfo() {
+  $('rGrade').textContent = fmt1(effectiveGrade());
+  const p = ride.profile;
+  if (!p) { $('rInfo').textContent = 'Keine Strecke'; return; }
+  const left = Math.max(0, p.total - ride.dist);
+  $('rInfo').textContent = ride.finished
+    ? `${ride.name} · Ziel erreicht!`
+    : `${ride.name} · ${fmt1(ride.dist / 1000)} / ${fmt1(p.total / 1000)} km · noch ${fmt1(left / 1000)} km · ${Math.round(p.gain)} hm`;
 }
 
 // ---------------------------------------------------------------------------
@@ -452,7 +500,7 @@ setInterval(() => {
   // Veraltete Daten (>3 s) als 0 behandeln
   if (!DEMO && Date.now() - state.lastData > 3000) { state.power = 0; state.cadence = 0; }
   const mass = settings.riderKg + settings.bikeKg;
-  const grade = state.mode === 'sim' ? state.grade : 0;
+  const grade = effectiveGrade();
   state.vMs = stepSpeed(state.vMs, state.power, grade, mass, dt);
   if (state.vMs < 0.3 && state.power === 0) state.vMs = 0;
   const moving = state.power > 0 || state.vMs > 0.5;
@@ -461,6 +509,16 @@ setInterval(() => {
     state.distM += state.vMs * dt;
     state.energyJ += state.power * dt;
     state.powerSamples += dt;
+  }
+  if (state.mode === 'route') {
+    rideAdvance(dt, state.vMs);
+    // Steigung der Strecke an den Trainer geben, sobald sie sich merklich ändert
+    const g = effectiveGrade();
+    if (sentGrade === null || Math.abs(g - sentGrade) >= 0.3) {
+      sentGrade = g;
+      applyResistance(false, true);
+    }
+    renderRouteInfo();
   }
   secAcc += dt;
   if (secAcc >= 1) {
@@ -492,13 +550,17 @@ function renderMetrics() {
 }
 
 function renderControls(flash = false) {
+  document.body.classList.toggle('route-mode', state.mode === 'route');
+  $('panelRoute').classList.toggle('hidden', state.mode !== 'route');
+  $('modeRoute').classList.toggle('active', state.mode === 'route');
   $('modeSim').classList.toggle('active', state.mode === 'sim');
   $('modeErg').classList.toggle('active', state.mode === 'erg');
-  $('panelSim').classList.toggle('hidden', state.mode !== 'sim');
+  $('panelSim').classList.toggle('hidden', state.mode === 'erg');
   $('panelErg').classList.toggle('hidden', state.mode !== 'erg');
   $('gearNum').textContent = state.gear;
   const ratio = GEAR_RATIOS[state.gear - 1];
   const how = !trainer.cp && !DEMO ? 'Trainer nicht verbunden' : (useNative() ? 'nativ im Trainer' : 'simuliert über Steigung');
+  if (state.mode === 'route') renderRouteInfo();
   $('gearSub').textContent = `Übersetzung ${ratio.toFixed(2).replace('.', ',')} · ${how}`;
   $('gearBar').innerHTML = GEAR_RATIOS.map((r, i) => `<i class="${i < state.gear ? 'on' : ''}" style="height:${6 + (i / 23) * 20}px"></i>`).join('');
   $('gradeVal').textContent = fmt1(state.grade);
@@ -579,7 +641,7 @@ function startDemo() {
       // Leistung, die man im aktuellen Gang bei dieser Trittfrequenz bräuchte
       const v = (state.cadence / 60) * GEAR_RATIOS[state.gear - 1] * 2.105;
       const m = settings.riderKg + settings.bikeKg;
-      const f = m * 9.81 * (state.grade / 100 + 0.004) + 0.5 * 1.225 * 0.32 * v * v;
+      const f = m * 9.81 * (effectiveGrade() / 100 + 0.004) + 0.5 * 1.225 * 0.32 * v * v;
       state.power = Math.max(0, Math.round(f * v));
     }
     state.lastData = Date.now();
@@ -600,6 +662,32 @@ function initUi() {
   $('btnClick').onclick = connectClick;
   $('btnHr').onclick = connectHr;
   $('modeSim').onclick = () => setMode('sim');
+  $('modeRoute').onclick = () => setMode('route');
+  ride.onLog = log;
+  ride.onRouteChange = () => { sentGrade = null; renderRouteInfo(); drawProfile(); applyResistance(true); };
+  $('presetGroup').innerHTML = PRESETS.map((p) => `<option value="${p.id}">${p.name}</option>`).join('');
+  const routeErr = (e) => { log('Strecke:', e.message); setRouteStatus('Fehler: ' + e.message); };
+  const showDrawButtons = (on) => {
+    $('drawDone').classList.toggle('hidden', !on);
+    $('drawCancel').classList.toggle('hidden', !on);
+    $('routeRestart').classList.toggle('hidden', on);
+  };
+  $('routeSelect').onchange = (e) => {
+    const v = e.target.value;
+    e.target.value = '';
+    if (!v) return;
+    if (v === 'gpx') { $('gpxInput').click(); return; }
+    if (v === 'draw') { startDrawing(); showDrawButtons(true); return; }
+    loadPreset(v).catch(routeErr);
+  };
+  $('gpxInput').onchange = (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f) loadGpxFile(f).catch(routeErr);
+  };
+  $('drawDone').onclick = () => { showDrawButtons(false); finishDrawing().catch(routeErr); };
+  $('drawCancel').onclick = () => { showDrawButtons(false); cancelDrawing(); };
+  $('routeRestart').onclick = () => { restartRoute(); sentGrade = null; renderRouteInfo(); drawProfile(); };
   $('modeErg').onclick = () => setMode('erg');
   $('gearUp').onclick = () => shift(+1);
   $('gearDown').onclick = () => shift(-1);
@@ -616,6 +704,7 @@ function initUi() {
   };
   $('btnLap').onclick = () => {
     Object.assign(state, { distM: 0, elapsed: 0, energyJ: 0, powerSamples: 0, history: [] });
+    if (state.mode === 'route') { restartRoute(); drawProfile(); }
     drawChart();
   };
 
@@ -647,6 +736,7 @@ function initUi() {
 
   renderControls();
   renderMetrics();
+  if (state.mode === 'route') enterRouteMode();
   if (DEMO) { log('Demo-Modus aktiv'); startDemo(); }
 }
 
