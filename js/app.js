@@ -2,23 +2,23 @@ import {
   UUID, RIDE_ON, ftms, zwiftHub, parseIndoorBikeData, describeFtmsResponse,
   decodeZwiftNotification, DEFAULT_BINDINGS, BTN_LABEL, GEAR_RATIOS, DEFAULT_GEAR,
   equivalentGrade, stepSpeed,
-} from './protocol.js?v=1.8.0';
+} from './protocol.js?v=1.8.1';
 import {
   ride, rideGrade, rideAdvance, initMap, loadPreset, restoreRoute, loadGpxFile, restartRoute,
   startDrawing, finishDrawing, cancelDrawing, setRouteStatus, drawProfile, PRESETS,
   setRoamProfile, pickStartOnMap, clearRoute, undoDrawPoint,
-} from './ride.js?v=1.8.0';
-import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.8.0';
-import { positionAt } from './route.js?v=1.8.0';
-import { buildTcx, saveFile } from './export.js?v=1.8.0';
-import { randomPlace } from './places.js?v=1.8.0';
-import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.8.0';
-import { getSession, signIn, signUp, signOut, sync as cloudSync, markDeleted } from './cloud.js?v=1.8.0';
-import { playReplay } from './replay.js?v=1.8.0';
-import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.8.0';
-import { BTN } from './protocol.js?v=1.8.0';
+} from './ride.js?v=1.8.1';
+import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.8.1';
+import { positionAt } from './route.js?v=1.8.1';
+import { buildTcx, saveFile } from './export.js?v=1.8.1';
+import { randomPlace } from './places.js?v=1.8.1';
+import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.8.1';
+import { getSession, signIn, signUp, signOut, sync as cloudSync, markDeleted } from './cloud.js?v=1.8.1';
+import { playReplay } from './replay.js?v=1.8.1';
+import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.8.1';
+import { BTN } from './protocol.js?v=1.8.1';
 
-const VERSION = '1.8.0';
+const VERSION = '1.8.1';
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -739,7 +739,13 @@ async function syncNow(silent) {
     if (!silent) alertBanner(escHtml(syncMsg));
   } finally { syncing = false; renderCloudBar(); }
 }
+function renderAccountBtn() {
+  const s = getSession(profile.id);
+  $('btnAccount').textContent = s ? (s.user?.email || 'Konto').split('@')[0] : 'Anmelden';
+  $('btnAccount').title = s ? `Angemeldet als ${s.user?.email || ''}` : 'Mit Konto auf allen Geräten synchronisieren';
+}
 function renderCloudBar() {
+  renderAccountBtn();
   const el = $('cloudBar'); if (!el) return;
   const s = getSession(profile.id);
   if (!s) {
@@ -768,7 +774,8 @@ async function cloudAuth(kind) {
     } else await signIn(profile.id, email, pw);
     $('cloudPw').value = '';
     $('cloudDlg').close();
-    renderCloudBar(); await syncNow(false); renderHistoryList();
+    renderCloudBar(); await syncNow(false);
+    if ($('historyDlg').open) renderHistoryList(); else openHistory();
   } catch (e) { msg.textContent = e.message; }
 }
 
@@ -1164,6 +1171,8 @@ function initUi() {
   renderProfileBtn();
   $('btnProfile').onclick = openProfiles;
   $('profAdd').onclick = profAdd;
+  renderAccountBtn();
+  $('btnAccount').onclick = () => { if (getSession(profile.id)) openHistory(); else { $('cloudMsg').textContent = ''; $('cloudDlg').showModal(); } };
   $('cloudForm').addEventListener('submit', (e) => { e.preventDefault(); cloudAuth('in'); });
   $('cloudSignUp').onclick = () => cloudAuth('up');
   $('cloudCancel').onclick = () => $('cloudDlg').close();

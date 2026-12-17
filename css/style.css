@@ -175,3 +175,6 @@ dialog input[type=text] { max-width: 70%; flex: 1; }
 .cloud-bar > span { flex: 1; min-width: 180px; }
 #cloudMsg { min-height: 1em; color: #ffd166; }
 dialog input[type=email], dialog input[type=password] { flex: 1; max-width: 70%; }
+.act-bar { display: flex; gap: 10px; align-items: center; justify-content: center; margin: 10px 0; }
+.act-bar .act-btn { flex: 1; max-width: 260px; padding: 14px 18px; font-size: 18px; }
+#btnAccount { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

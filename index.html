@@ -18,11 +18,9 @@
     </div>
     <div class="top-right">
       <button id="btnProfile" class="ghost profile-btn" aria-label="Profil wechseln">Profil</button>
-      <span id="actState" class="act-state hidden"></span>
+      <button id="btnHistory" class="ghost">Meine Aktivitäten</button>
+      <button id="btnAccount" class="ghost">Anmelden</button>
       <span id="clock" class="clock">00:00:00</span>
-      <button id="btnStart" class="act-btn start">Start</button>
-      <button id="btnPause" class="act-btn hidden">Pause</button>
-      <button id="btnStop" class="act-btn stop hidden">Beenden</button>
       <button id="btnSettings" class="icon" aria-label="Einstellungen">⚙︎</button>
     </div>
   </header>
@@ -75,6 +73,13 @@
         </div>
       </div>
       <canvas id="profile"></canvas>
+    </section>
+
+    <section class="act-bar">
+      <span id="actState" class="act-state hidden"></span>
+      <button id="btnStart" class="act-btn start">Start</button>
+      <button id="btnPause" class="act-btn hidden">Pause</button>
+      <button id="btnStop" class="act-btn stop hidden">Beenden</button>
     </section>
 
     <section class="metrics">
@@ -132,7 +137,6 @@
 
     <section class="footer-row">
       <span id="lastKey" class="muted">Letzte Taste: –</span>
-      <button id="btnHistory" class="ghost">Meine Aktivitäten</button>
       <button id="btnLog" class="ghost">Protokoll</button>
     </section>
     <pre id="log" class="log hidden"></pre>
@@ -226,6 +230,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="js/app.js?v=1.8.0"></script>
+  <script type="module" src="js/app.js?v=1.8.1"></script>
 </body>
 </html>

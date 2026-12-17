@@ -1,5 +1,5 @@
 // 3D-Karte (MapLibre + OpenStreetMap/OpenFreeMap) und Fahrt entlang einer Strecke.
-import { PRESETS, ELEVATION_TILES, fetchRoute, profileFromCoords, positionAt, parseGpx } from './route.js?v=1.8.0';
+import { PRESETS, ELEVATION_TILES, fetchRoute, profileFromCoords, positionAt, parseGpx } from './route.js?v=1.8.1';
 
 const $ = (id) => document.getElementById(id);
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
@@ -126,7 +126,7 @@ let bikeBearing = null;
 async function addBike(map) {
   try {
     const [THREE, { createBikeLayer }] = await Promise.all([
-      import('../vendor/three-lite.min.js'), import('./bike3d.js?v=1.8.0')]);
+      import('../vendor/three-lite.min.js'), import('./bike3d.js?v=1.8.1')]);
     bike = createBikeLayer(THREE, { scale: BIKE_SCALE });
     map.addLayer(bike.layer);
     map.setLayoutProperty('rider', 'visibility', 'none');
