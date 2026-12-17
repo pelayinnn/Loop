@@ -1,41 +1,89 @@
 // Freie Fahrt: an einem Punkt starten und an jeder Kreuzung links / geradeaus / rechts wählen.
 // Straßennetz kommt live aus OpenStreetMap (Overpass API).
-import { haversine, bearing, resample, fetchElevations, buildProfile } from './route.js?v=1.2.2';
+import { haversine, bearing, resample, fetchElevations, buildProfile } from './route.js?v=1.3.0';
+import { decodeLayer } from './mvt.js?v=1.3.0';
 
-const OVERPASS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
-  'https://overpass.private.coffee/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-];
-const HIGHWAYS = 'primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|road|cycleway|trunk|trunk_link';
-const RADIUS = 900; // klein halten: öffentliche Server sind oft ausgelastet
+// Straßen aus denselben Vektorkacheln wie die Karte (OpenFreeMap, Zoom 14) – schneller CDN, kein Überlastungsproblem.
+const TILEJSON = 'https://tiles.openfreemap.org/planet';
+const Z = 14;
+const ROAD_CLASSES = new Set(['trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'busway']);
+const CLASS_LABEL = { trunk: 'Fernstraße', primary: 'Hauptstraße', secondary: 'Landstraße', tertiary: 'Nebenstraße', minor: 'Straße', service: 'Zufahrt' };
 
 // ---------------------------------------------------------------------------
 // Graph (rein, testbar)
 // ---------------------------------------------------------------------------
 export function createGraph() {
-  return { nodes: new Map(), adj: new Map(), centers: [] };
+  return { nodes: new Map(), adj: new Map(), hash: new Map(), nextId: 1, tiles: new Set() };
 }
 
-/** Fügt Overpass-Elemente (ways mit nodes + geometry) in den Graphen ein. */
-export function addToGraph(g, elements) {
-  for (const w of elements) {
-    if (w.type !== 'way' || !w.nodes || !w.geometry) continue;
-    const name = w.tags?.name || w.tags?.ref || '';
-    for (let i = 0; i < w.nodes.length; i++) {
-      const id = w.nodes[i];
-      const p = w.geometry[i];
-      if (!p) continue;
-      g.nodes.set(id, [p.lon, p.lat]);
-      if (!g.adj.has(id)) g.adj.set(id, new Map());
-      if (i > 0) {
-        const prev = w.nodes[i - 1];
-        g.adj.get(id).set(prev, name);
-        g.adj.get(prev)?.set(id, name);
+const CELL = 1e-5; // ~1 m
+/** Knoten für Koordinate holen oder anlegen; Punkte < ~1,5 m Abstand werden zusammengelegt */
+export function nodeAt(g, p) {
+  const cx = Math.round(p[0] / CELL); const cy = Math.round(p[1] / CELL);
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dy = -1; dy <= 1; dy++) {
+      const id = g.hash.get(`${cx + dx}:${cy + dy}`);
+      if (id !== undefined) {
+        const q = g.nodes.get(id);
+        if (Math.abs(q[0] - p[0]) < 2 * CELL && Math.abs(q[1] - p[1]) < 1.5 * CELL) return id;
       }
     }
   }
+  const id = g.nextId++;
+  g.nodes.set(id, p);
+  g.adj.set(id, new Map());
+  g.hash.set(`${cx}:${cy}`, id);
+  return id;
+}
+
+export function addLine(g, coords, name = '') {
+  let prev = null;
+  for (const c of coords) {
+    const id = nodeAt(g, c);
+    if (prev !== null && prev !== id) {
+      g.adj.get(prev).set(id, name);
+      g.adj.get(id).set(prev, name);
+    }
+    prev = id;
+  }
+}
+
+/** Linie (Kachelpixel) exakt am Kachelrand abschneiden, damit Nachbarkacheln dieselben Randpunkte erzeugen */
+export function clipLine(line, ext) {
+  const out = []; let cur = null;
+  for (let i = 1; i < line.length; i++) {
+    let [x0, y0] = line[i - 1]; let [x1, y1] = line[i];
+    let t0 = 0; let t1 = 1;
+    const dx = x1 - x0; const dy = y1 - y0;
+    const p = [-dx, dx, -dy, dy]; const q = [x0, ext - x0, y0, ext - y0];
+    let ok = true;
+    for (let k = 0; k < 4; k++) {
+      if (p[k] === 0) { if (q[k] < 0) { ok = false; break; } continue; }
+      const r = q[k] / p[k];
+      if (p[k] < 0) { if (r > t1) { ok = false; break; } if (r > t0) t0 = r; } else { if (r < t0) { ok = false; break; } if (r < t1) t1 = r; }
+    }
+    if (!ok) { cur = null; continue; }
+    const a = [x0 + dx * t0, y0 + dy * t0]; const b = [x0 + dx * t1, y0 + dy * t1];
+    if (!cur || t0 > 0) { cur = [a]; out.push(cur); }
+    cur.push(b);
+    if (t1 < 1) cur = null;
+  }
+  return out.filter((l) => l.length > 1);
+}
+
+function tileXY(lng, lat) {
+  const n = 2 ** Z;
+  const x = ((lng + 180) / 360) * n;
+  const r = (lat * Math.PI) / 180;
+  const y = ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n;
+  return [x, y];
+}
+function pxToLngLat(tx, ty, px, py, ext) {
+  const n = 2 ** Z;
+  const lng = ((tx + px / ext) / n) * 360 - 180;
+  const yy = Math.PI * (1 - (2 * (ty + py / ext)) / n);
+  const lat = (Math.atan(Math.sinh(yy)) * 180) / Math.PI;
+  return [lng, lat];
 }
 
 const norm180 = (a) => ((a + 540) % 360) - 180;
@@ -80,8 +128,8 @@ export const roam = {
   active: false,
   g: createGraph(),
   coords: [], // Rohlinie der gefahrenen + geplanten Strecke
-  ids: [], // OSM-Knoten-ID je Punkt (null = künstlicher Punkt)
-  names: [], // Straßenname der Kante, die zu diesem Punkt führt
+  ids: [], // Knoten-ID je Punkt (null = künstlicher Punkt)
+  names: [], // Straßenart der Kante, die zu diesem Punkt führt
   rawDist: [],
   prev: null,
   cur: null,
@@ -93,36 +141,56 @@ export const roam = {
   onLog: () => {},
 };
 
-let lastGood = null;
-async function overpass(lng, lat) {
-  const q = `[out:json][timeout:20];way(around:${RADIUS},${lat.toFixed(5)},${lng.toFixed(5)})` +
-    `[highway~"^(${HIGHWAYS})$"][access!~"^(no|private)$"];out body geom qt;`;
-  let lastErr;
-  // zuletzt funktionierender Server zuerst
-  const order = [...OVERPASS].sort((a, b) => (b === lastGood) - (a === lastGood));
-  for (const url of order) {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 20000);
-    try {
-      const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), signal: ctl.signal,
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const j = await r.json();
-      if (!j.elements) throw new Error('leere Antwort');
-      lastGood = url;
-      return j.elements;
-    } catch (e) { lastErr = e; roam.onLog('Overpass', url.split('/')[2], e.name === 'AbortError' ? 'Zeitüberschreitung' : e.message); }
-    finally { clearTimeout(timer); }
-  }
-  throw new Error('Straßendaten nicht erreichbar (' + (lastErr?.message || '?') + ')');
+let tileUrl = null;
+async function getTileUrl() {
+  if (tileUrl) return tileUrl;
+  const r = await fetch(TILEJSON);
+  if (!r.ok) throw new Error('Kartendienst nicht erreichbar (' + r.status + ')');
+  tileUrl = (await r.json()).tiles[0];
+  return tileUrl;
 }
 
-async function ensureArea(p) {
-  if (roam.g.centers.some((c) => haversine(c, p) < RADIUS - 350)) return;
-  roam.onLog('Lade Straßennetz um', p[1].toFixed(4), p[0].toFixed(4));
-  const els = await overpass(p[0], p[1]);
-  addToGraph(roam.g, els);
-  roam.g.centers.push(p);
+const loading = new Map();
+async function loadTile(g, tx, ty) {
+  const key = `${tx}/${ty}`;
+  if (g.tiles.has(key)) return;
+  if (!loading.has(key)) {
+    loading.set(key, (async () => {
+      const url = (await getTileUrl()).replace('{z}', Z).replace('{x}', tx).replace('{y}', ty);
+      const r = await fetch(url);
+      if (!r.ok) throw new Error('Kachel ' + key + ': HTTP ' + r.status);
+      return new Uint8Array(await r.arrayBuffer());
+    })().finally(() => loading.delete(key)));
+  }
+  const buf = await loading.get(key);
+  if (g.tiles.has(key)) return;
+  const { extent, features } = decodeLayer(buf, 'transportation');
+  for (const f of features) {
+    if (f.type !== 2) continue;
+    const cls = f.props.class;
+    if (!ROAD_CLASSES.has(cls)) continue;
+    if (cls === 'service' && f.props.service) continue; // Parkplätze, Einfahrten
+    for (const line of f.lines) {
+      for (const part of clipLine(line, extent)) {
+        addLine(g, part.map(([x, y]) => pxToLngLat(tx, ty, x, y, extent)), CLASS_LABEL[cls] || '');
+      }
+    }
+  }
+  g.tiles.add(key);
+}
+
+/** Sorgt dafür, dass die Kachel um p und ihre 8 Nachbarn geladen sind */
+async function ensureArea(p, g = roam.g) {
+  const [fx, fy] = tileXY(p[0], p[1]);
+  const tx = Math.floor(fx); const ty = Math.floor(fy);
+  const jobs = [];
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    if (!g.tiles.has(`${tx + dx}/${ty + dy}`)) jobs.push(loadTile(g, tx + dx, ty + dy));
+  }
+  if (jobs.length) {
+    roam.onLog('Lade Straßen-Kacheln:', jobs.length);
+    await Promise.all(jobs);
+  }
 }
 
 /** Nächster Punkt auf einer Straße */
@@ -252,10 +320,7 @@ export function roadNameAt(dist) {
 /** Im Hintergrund Straßen nachladen, bevor sie gebraucht werden */
 let prefetching = false;
 export function roamPrefetch(p) {
-  if (!roam.active || prefetching || roam.busy) return;
-  if (roam.g.centers.some((c) => haversine(c, p) < RADIUS - 500)) return;
+  if (!roam.active || prefetching) return;
   prefetching = true;
-  overpass(p[0], p[1]).then((els) => { addToGraph(roam.g, els); roam.g.centers.push(p); })
-    .catch((e) => roam.onLog('Vorladen:', e.message))
-    .finally(() => { prefetching = false; });
+  ensureArea(p).catch((e) => roam.onLog('Vorladen:', e.message)).finally(() => { prefetching = false; });
 }

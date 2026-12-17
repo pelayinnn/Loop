@@ -2,18 +2,18 @@ import {
   UUID, RIDE_ON, ftms, zwiftHub, parseIndoorBikeData, describeFtmsResponse,
   decodeZwiftNotification, DEFAULT_BINDINGS, BTN_LABEL, GEAR_RATIOS, DEFAULT_GEAR,
   equivalentGrade, stepSpeed,
-} from './protocol.js?v=1.2.2';
+} from './protocol.js?v=1.3.0';
 import {
   ride, rideGrade, rideAdvance, initMap, loadPreset, restoreRoute, loadGpxFile, restartRoute,
   startDrawing, finishDrawing, cancelDrawing, setRouteStatus, drawProfile, PRESETS,
   setRoamProfile, pickStartOnMap,
-} from './ride.js?v=1.2.2';
-import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.2.2';
-import { positionAt } from './route.js?v=1.2.2';
-import { buildTcx, saveFile } from './export.js?v=1.2.2';
-import { BTN } from './protocol.js?v=1.2.2';
+} from './ride.js?v=1.3.0';
+import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.3.0';
+import { positionAt } from './route.js?v=1.3.0';
+import { buildTcx, saveFile } from './export.js?v=1.3.0';
+import { BTN } from './protocol.js?v=1.3.0';
 
-const VERSION = '1.2.2';
+const VERSION = '1.3.0';
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 
