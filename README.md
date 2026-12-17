@@ -45,7 +45,7 @@ Der linke Puck des Click v2 hört laut Community-Berichten nach ca. einer Minute
 - **Strecke:** bekannte Anstiege, selbst gezeichnete Route oder GPX-Datei. 3D-Karte (OpenStreetMap/OpenFreeMap, MapLibre), die Steigung aus echten Höhendaten geht automatisch an den Trainer.
 - **Erkunden:** an einem Punkt starten und an jeder Kreuzung selbst abbiegen. Click v2: Z = links, Y = geradeaus, A = rechts. Bildschirm-Pfeile, Tastatur ← / → / G, U = umdrehen. Ohne Wahl geht es geradeaus bzw. der Straße nach. Das Straßennetz kommt aus denselben Vektorkacheln wie die Karte.
 - **Zufall:** startet „Erkunden“ an einem zufälligen von 86 Orten weltweit (Liste in `js/places.js`), jedes Mal leicht verschoben.
-- **3D-Rad:** Statt eines Punkts fährt ein Rennrad mit Fahrer (three.js, `js/bike3d.js`, gebündelt in `vendor/three-lite.min.js`). Es tritt im Takt deiner Kadenz und neigt sich mit der Steigung. Vorschau ohne Karte: `tests/bike-preview.html` lokal über einen Webserver öffnen.
+- **3D-Rad:** Statt eines Punkts fährt ein Rennrad mit Fahrer (three.js, `js/bike3d.js`, gebündelt in `vendor/three-lite.min.js`). Es tritt im Takt deiner Kadenz und neigt sich mit der Steigung. Die Kamera bleibt schräg von oben; das Rad ist dafür vergrößert dargestellt. Vorschau ohne Karte: `tests/bike-preview.html` lokal über einen Webserver öffnen.
 - **Für Strava speichern:** speichert die Fahrt als TCX (GPS, Höhe, Watt, Trittfrequenz, Puls). Auf dem iPad öffnet sich das Teilen-Menü („In Dateien sichern“). Danach auf strava.com/upload hochladen und als „Virtuelle Radfahrt“ markieren. „Fahrt zurücksetzen“ beginnt eine neue Aufzeichnung.
 
 ## Einstellungen (⚙︎)

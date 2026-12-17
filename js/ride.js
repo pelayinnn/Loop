@@ -1,5 +1,5 @@
 // 3D-Karte (MapLibre + OpenStreetMap/OpenFreeMap) und Fahrt entlang einer Strecke.
-import { PRESETS, ELEVATION_TILES, fetchRoute, profileFromCoords, positionAt, parseGpx } from './route.js?v=1.5.0';
+import { PRESETS, ELEVATION_TILES, fetchRoute, profileFromCoords, positionAt, parseGpx } from './route.js?v=1.5.1';
 
 const $ = (id) => document.getElementById(id);
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
@@ -120,13 +120,13 @@ let bikeBearing = null;
 async function addBike(map) {
   try {
     const [THREE, { createBikeLayer }] = await Promise.all([
-      import('../vendor/three-lite.min.js'), import('./bike3d.js?v=1.5.0')]);
+      import('../vendor/three-lite.min.js'), import('./bike3d.js?v=1.5.1')]);
     bike = createBikeLayer(THREE, { scale: BIKE_SCALE });
     map.addLayer(bike.layer);
     map.setLayoutProperty('rider', 'visibility', 'none');
   } catch (e) { ride.onLog('3D-Rad:', e.message); bike = null; }
 }
-const BIKE_SCALE = 3;
+const BIKE_SCALE = 25; // vergrößert, damit es in der Übersicht sichtbar ist
 
 function firstSymbolLayer(map) {
   return map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
@@ -151,8 +151,8 @@ export function showRouteOnMap(fit) {
 // Kamera folgt dem Fahrer
 // ---------------------------------------------------------------------------
 let overviewUntil = 0;
-// Verfolgerkamera hinter dem Rad
-const CAM = { zoom: 20, pitch: 70, pad: 0.45 };
+// Kamera wie vorher: schräg von oben
+const CAM = { zoom: 16.4, pitch: 68, pad: 0.4 };
 let lastDoneUpdate = 0;
 function frame(now) {
   requestAnimationFrame(frame);
