@@ -2,21 +2,22 @@ import {
   UUID, RIDE_ON, ftms, zwiftHub, parseIndoorBikeData, describeFtmsResponse,
   decodeZwiftNotification, DEFAULT_BINDINGS, BTN_LABEL, GEAR_RATIOS, DEFAULT_GEAR,
   equivalentGrade, stepSpeed,
-} from './protocol.js?v=1.6.0';
+} from './protocol.js?v=1.7.0';
 import {
   ride, rideGrade, rideAdvance, initMap, loadPreset, restoreRoute, loadGpxFile, restartRoute,
   startDrawing, finishDrawing, cancelDrawing, setRouteStatus, drawProfile, PRESETS,
   setRoamProfile, pickStartOnMap, clearRoute, undoDrawPoint,
-} from './ride.js?v=1.6.0';
-import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.6.0';
-import { positionAt } from './route.js?v=1.6.0';
-import { buildTcx, saveFile } from './export.js?v=1.6.0';
-import { randomPlace } from './places.js?v=1.6.0';
-import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.6.0';
-import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.6.0';
-import { BTN } from './protocol.js?v=1.6.0';
+} from './ride.js?v=1.7.0';
+import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.7.0';
+import { positionAt } from './route.js?v=1.7.0';
+import { buildTcx, saveFile } from './export.js?v=1.7.0';
+import { randomPlace } from './places.js?v=1.7.0';
+import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.7.0';
+import { playReplay } from './replay.js?v=1.7.0';
+import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.7.0';
+import { BTN } from './protocol.js?v=1.7.0';
 
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -612,15 +613,17 @@ function startActivity() {
   persistActivity(true); renderActivity();
 }
 function pauseActivity() { if (act.status === 'running') { act.status = 'paused'; persistActivity(true); renderActivity(); } }
-function stopActivity() {
+async function stopActivity() {
   if (act.status === 'idle') return;
   const was = act.status;
   act.status = 'paused'; renderActivity();
   if (!confirm('Aktivität beenden?')) { act.status = was; renderActivity(); return; }
   if (!track.length) { resetActivity(); renderActivity(); alertBanner('Nichts aufgezeichnet – Aktivität verworfen.'); return; }
   const d = new Date(act.start);
+  const sum = summarize(track);
   $('actName').value = `${act.place || 'Fahrt'} – ${d.toLocaleDateString('de-DE')}`;
-  $('endSummary').innerHTML = summaryHtml(summarize(track));
+  $('endSummary').innerHTML = summaryHtml(sum);
+  try { await playReplay({ name: act.place || 'Deine Fahrt', samples: track, summary: sum, closeLabel: 'Weiter' }); } catch (e) { log('Rückblick:', e.message); }
   $('endDlg').showModal();
 }
 async function finishSave() {
@@ -1084,6 +1087,12 @@ function initUi() {
   $('histClose').onclick = () => $('historyDlg').close();
   $('detBack').onclick = () => { $('histDetail').classList.add('hidden'); $('histList').classList.remove('hidden'); };
   $('detTcx').onclick = exportDetailTcx;
+  $('detReplay').onclick = async () => {
+    const a = await getActivity(detailId); if (!a) return;
+    $('historyDlg').close();
+    try { await playReplay({ name: a.name, samples: a.samples, summary: a.summary || summarize(a.samples) }); } catch (e) { log('Rückblick:', e.message); }
+    $('historyDlg').showModal();
+  };
   $('detDelete').onclick = deleteDetail;
   $('backupExport').onclick = doBackupExport;
   $('backupImport').onclick = () => $('backupFile').click();

@@ -76,3 +76,4 @@ Bei jeder Änderung die Versionsnummer in `index.html`, `js/app.js` und `js/ride
 - Gespeichert wird pro Sekunde: Ort/Strecke, Position und Höhe, Leistung, Trittfrequenz, Puls, Tempo, Steigung, Gang. Ablage: IndexedDB im Browser dieses Geräts (`js/store.js`), kein Server. Nicht im privaten/Inkognito-Modus benutzen.
 - **Meine Aktivitäten**: Liste, Details mit Strecke, Kennzahlen (inkl. Normalized Power), Leistungs-/Höhenkurve, TCX-Export für Strava, Löschen. **Sicherung** exportiert/importiert die Aktivitäten des aktiven Profils als JSON.
 - **Profile** (Button mit dem Namen oben): eigene Einstellungen und eigener Verlauf je Person auf demselben Gerät. Kein Passwortschutz.
+- **Rückblick:** Nach „Beenden“ (und im Verlauf über „Rückblick abspielen“) fliegt die Kamera in ca. 7–12 s über die gefahrene Strecke, die Zahlen zählen mit (`js/replay.js`). Ohne 3D-Karte wird die Strecke als Linie gezeichnet.

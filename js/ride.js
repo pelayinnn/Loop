@@ -1,5 +1,5 @@
 // 3D-Karte (MapLibre + OpenStreetMap/OpenFreeMap) und Fahrt entlang einer Strecke.
-import { PRESETS, ELEVATION_TILES, fetchRoute, profileFromCoords, positionAt, parseGpx } from './route.js?v=1.6.0';
+import { PRESETS, ELEVATION_TILES, fetchRoute, profileFromCoords, positionAt, parseGpx } from './route.js?v=1.7.0';
 
 const $ = (id) => document.getElementById(id);
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
@@ -51,14 +51,20 @@ function loadScript(src) {
   });
 }
 
-export async function initMap() {
-  if (ride.map) { ride.map.resize(); return; }
+export async function ensureMapLib() {
   if (!window.maplibregl) {
     const css = document.createElement('link');
     css.rel = 'stylesheet'; css.href = 'vendor/maplibre-gl.css';
     document.head.appendChild(css);
     await loadScript('vendor/maplibre-gl.js');
   }
+  return window.maplibregl;
+}
+export { STYLE as MAP_STYLE };
+
+export async function initMap() {
+  if (ride.map) { ride.map.resize(); return; }
+  await ensureMapLib();
   const maplibregl = window.maplibregl;
 
   const map = new maplibregl.Map({
@@ -120,7 +126,7 @@ let bikeBearing = null;
 async function addBike(map) {
   try {
     const [THREE, { createBikeLayer }] = await Promise.all([
-      import('../vendor/three-lite.min.js'), import('./bike3d.js?v=1.6.0')]);
+      import('../vendor/three-lite.min.js'), import('./bike3d.js?v=1.7.0')]);
     bike = createBikeLayer(THREE, { scale: BIKE_SCALE });
     map.addLayer(bike.layer);
     map.setLayoutProperty('rider', 'visibility', 'none');

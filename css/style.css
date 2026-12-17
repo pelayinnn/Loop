@@ -156,3 +156,18 @@ dialog input[type=text] { max-width: 70%; flex: 1; }
 .profile-btn { font-weight: 600; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hist-item.sel { outline: 2px solid var(--accent); }
 .hist-item:disabled { opacity: .4; }
+
+/* Rückblick */
+.replay { position: fixed; inset: 0; z-index: 50; background: #0d1117; color: #fff; }
+.replay-map, .replay-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.replay-svg { background: radial-gradient(circle at 50% 35%, #1f2a36, #0d1117); }
+.replay-top { position: absolute; top: 0; left: 0; right: 0; padding: 18px 20px 40px; background: linear-gradient(rgba(0,0,0,.65), transparent); pointer-events: none; }
+.replay-name { font-size: 24px; font-weight: 700; }
+.replay-when { opacity: .8; font-size: 14px; }
+.replay-stats { position: absolute; left: 16px; right: 16px; bottom: 210px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.replay-stats div { background: rgba(10,14,20,.72); backdrop-filter: blur(6px); border-radius: 14px; padding: 10px 16px; min-width: 110px; text-align: center; }
+.replay-stats b { display: block; font-size: 30px; font-variant-numeric: tabular-nums; }
+.replay-stats span { font-size: 12px; opacity: .75; }
+.replay-chart { position: absolute; left: 16px; right: 16px; bottom: 76px; width: calc(100% - 32px); height: 120px; background: rgba(10,14,20,.6); border-radius: 12px; }
+.replay-btns { position: absolute; left: 0; right: 0; bottom: 18px; display: flex; gap: 12px; justify-content: center; }
+.replay.no-route .replay-stats { bottom: auto; top: 30%; }
