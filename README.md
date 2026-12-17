@@ -59,3 +59,5 @@ node --test tests/*.mjs
 
 - FTMS: Bluetooth SIG Fitness Machine Service
 - Zwift Click/Ride Tasten und Zwift-Trainerbefehle: reverse engineering von [makinolo](https://www.makinolo.com), [qdomyos-zwift](https://github.com/cagnulein/qdomyos-zwift), [OpenBikeControl](https://github.com/OpenBikeControl/bikecontrol)
+
+Bei jeder Änderung die Versionsnummer in `index.html`, `js/app.js` und `js/ride.js` (`?v=…`) erhöhen, sonst liefert GitHub Pages bis zu 10 Minuten alte Dateien aus dem Cache.
