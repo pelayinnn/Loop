@@ -2,23 +2,24 @@ import {
   UUID, RIDE_ON, ftms, zwiftHub, parseIndoorBikeData, describeFtmsResponse,
   decodeZwiftNotification, DEFAULT_BINDINGS, BTN_LABEL, GEAR_RATIOS, DEFAULT_GEAR,
   equivalentGrade, stepSpeed,
-} from './protocol.js?v=1.8.1';
+} from './protocol.js?v=1.8.2';
 import {
   ride, rideGrade, rideAdvance, initMap, loadPreset, restoreRoute, loadGpxFile, restartRoute,
   startDrawing, finishDrawing, cancelDrawing, setRouteStatus, drawProfile, PRESETS,
   setRoamProfile, pickStartOnMap, clearRoute, undoDrawPoint,
-} from './ride.js?v=1.8.1';
-import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.8.1';
-import { positionAt } from './route.js?v=1.8.1';
-import { buildTcx, saveFile } from './export.js?v=1.8.1';
-import { randomPlace } from './places.js?v=1.8.1';
-import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.8.1';
-import { getSession, signIn, signUp, signOut, sync as cloudSync, markDeleted } from './cloud.js?v=1.8.1';
-import { playReplay } from './replay.js?v=1.8.1';
-import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.8.1';
-import { BTN } from './protocol.js?v=1.8.1';
+} from './ride.js?v=1.8.2';
+import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.8.2';
+import { positionAt } from './route.js?v=1.8.2';
+import { buildTcx, saveFile } from './export.js?v=1.8.2';
+import { randomPlace } from './places.js?v=1.8.2';
+import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.8.2';
+import { getSession, signIn, signUp, signOut, sync as cloudSync, markDeleted } from './cloud.js?v=1.8.2';
+import { every } from './ticker.js?v=1.8.2';
+import { playReplay } from './replay.js?v=1.8.2';
+import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.8.2';
+import { BTN } from './protocol.js?v=1.8.2';
 
-const VERSION = '1.8.1';
+const VERSION = '1.8.2';
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -301,11 +302,11 @@ function currentFtmsGrade() {
 }
 
 // Im simulierten Modus hängt die Ersatz-Steigung von der Trittfrequenz ab
-setInterval(() => {
+every(2000, () => {
   if (state.mode === 'erg' || useNative() || !trainer.cp) return;
   const g = currentFtmsGrade();
   if (lastFtmsGrade === null || Math.abs(g - lastFtmsGrade) >= 0.2) applyResistance();
-}, 2000);
+});
 
 // ---------------------------------------------------------------------------
 // Zwift Click / Play / Ride
@@ -523,7 +524,7 @@ async function connectHr() {
 // ---------------------------------------------------------------------------
 let lastTick = performance.now();
 let secAcc = 0;
-setInterval(() => {
+every(250, () => {
   const now = performance.now();
   const dt = Math.min(1, (now - lastTick) / 1000);
   lastTick = now;
@@ -563,10 +564,10 @@ setInterval(() => {
     secAcc -= 1;
     state.history.push(state.power);
     if (state.history.length > 600) state.history.shift();
-    drawChart();
+    if (!document.hidden) drawChart();
   }
-  renderMetrics();
-}, 250);
+  if (!document.hidden) renderMetrics();
+});
 
 // ---------------------------------------------------------------------------
 // Aktivität: Start / Pause / Beenden, 1 Punkt pro Sekunde
@@ -611,6 +612,7 @@ function startActivity() {
     if (state.mode === 'route' && ride.profile && !ride.roam) { restartRoute(); drawProfile(); }
     askPersistent();
   } else act.status = 'running';
+  requestWakeLock();
   persistActivity(true); renderActivity();
 }
 function pauseActivity() { if (act.status === 'running') { act.status = 'paused'; persistActivity(true); renderActivity(); } }
