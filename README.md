@@ -40,6 +40,12 @@ Web Bluetooth braucht HTTPS, daher Hosting über GitHub Pages. Updates: Seite ne
 
 Der linke Puck des Click v2 hört laut Community-Berichten nach ca. einer Minute auf, Tasten zu senden, wenn er nicht kürzlich in der Zwift-App benutzt wurde. Der rechte Puck ist davon nicht betroffen. Deshalb schaltet `B` auf dem rechten Puck ebenfalls leichter, so dass der rechte Puck allein reicht.
 
+## Strecke, Erkunden und Strava
+
+- **Strecke:** bekannte Anstiege, selbst gezeichnete Route oder GPX-Datei. 3D-Karte (OpenStreetMap/OpenFreeMap, MapLibre), die Steigung aus echten Höhendaten geht automatisch an den Trainer.
+- **Erkunden:** an einem Punkt starten und an jeder Kreuzung selbst abbiegen. Click v2: Z = links, Y = geradeaus, A = rechts. Bildschirm-Pfeile, Tastatur ← / → / G, U = umdrehen. Ohne Wahl geht es geradeaus bzw. der Straße nach. Das Straßennetz kommt aus denselben Vektorkacheln wie die Karte.
+- **Für Strava speichern:** speichert die Fahrt als TCX (GPS, Höhe, Watt, Trittfrequenz, Puls). Auf dem iPad öffnet sich das Teilen-Menü („In Dateien sichern“). Danach auf strava.com/upload hochladen und als „Virtuelle Radfahrt“ markieren. „Fahrt zurücksetzen“ beginnt eine neue Aufzeichnung.
+
 ## Einstellungen (⚙︎)
 
 - Fahrer- und Radgewicht (für Geschwindigkeit und Trainer-Physik)
