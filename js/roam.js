@@ -1,7 +1,7 @@
 // Freie Fahrt: an einem Punkt starten und an jeder Kreuzung links / geradeaus / rechts wählen.
 // Straßennetz kommt live aus OpenStreetMap (Overpass API).
-import { haversine, bearing, resample, fetchElevations, buildProfile } from './route.js?v=1.10.0';
-import { decodeLayer } from './mvt.js?v=1.10.0';
+import { haversine, bearing, resample, fetchElevations, buildProfile } from './route.js?v=1.11.0';
+import { decodeLayer } from './mvt.js?v=1.11.0';
 
 // Straßen aus denselben Vektorkacheln wie die Karte (OpenFreeMap, Zoom 14) – schneller CDN, kein Überlastungsproblem.
 const TILEJSON = 'https://tiles.openfreemap.org/planet';
@@ -36,17 +36,36 @@ export function nodeAt(g, p) {
   return id;
 }
 
-export function addLine(g, coords, name = '') {
+/** Kanten-Info: { label: Straßenart, cls, name, ring: Kreisverkehr } */
+const edgeInfo = (info) => (typeof info === 'string' ? { label: info, cls: info, name: '', ring: false, ramp: false } : info);
+export function addLine(g, coords, info = '') {
+  const e = edgeInfo(info);
   let prev = null;
   for (const c of coords) {
     const id = nodeAt(g, c);
     if (prev !== null && prev !== id) {
-      g.adj.get(prev).set(id, name);
-      g.adj.get(id).set(prev, name);
+      g.adj.get(prev).set(id, e);
+      g.adj.get(id).set(prev, e);
     }
     prev = id;
   }
 }
+/** Straßennamen auf vorhandene Kanten legen (Namen kommen aus einer eigenen Kachel-Ebene) */
+export function addNames(g, coords, name) {
+  let prev = null;
+  for (const c of coords) {
+    const id = nodeAt(g, c);
+    if (prev !== null && prev !== id) {
+      const e = g.adj.get(prev).get(id);
+      if (e && !e.name) {
+        const n = { ...e, name };
+        g.adj.get(prev).set(id, n); g.adj.get(id).set(prev, n);
+      }
+    }
+    prev = id;
+  }
+}
+const edgeLabel = (e) => (e ? (e.name || e.label || '') : '');
 
 /** Linie (Kachelpixel) exakt am Kachelrand abschneiden, damit Nachbarkacheln dieselben Randpunkte erzeugen */
 export function clipLine(line, ext) {
@@ -107,10 +126,42 @@ function edgeBearing(g, from, to) {
  * Rückgabe: { left, straight, right, auto } – jeweils Nachbar-Knoten-ID oder undefined.
  */
 export function junctionOptions(g, prev, node) {
+  const inEdge = g.adj.get(prev)?.get(node);
+  const ringOuts = [...g.adj.get(node).entries()].filter(([n, e]) => n !== prev && e.ring);
+  if (ringOuts.length && !(inEdge && inEdge.ring)) {
+    const r = roundaboutOptions(g, prev, node);
+    if (r) return r;
+  }
   const inB = bearing(g.nodes.get(prev), g.nodes.get(node));
   const outs = [...g.adj.get(node).keys()].filter((n) => n !== prev)
-    .map((n) => ({ id: n, rel: norm180(edgeBearing(g, node, n) - inB) }))
+    .map((n) => ({ id: n, rel: norm180(edgeBearing(g, node, n) - inB), e: g.adj.get(node).get(n) }))
     .filter((o) => Math.abs(o.rel) < 172);
+  return pickOptions(outs, inEdge);
+}
+
+const RANK = { trunk: 6, primary: 5, secondary: 4, tertiary: 3, minor: 2, busway: 2, service: 1, track: 1, path: 1 };
+function autoBranch(outs, inEdge) {
+  if (!outs.length) return undefined;
+  const inName = inEdge?.name || '';
+  const inRank = RANK[inEdge?.cls] ?? 2;
+  let best; let bestCost = Infinity;
+  for (const o of outs) {
+    const e = o.e || {};
+    const a = Math.abs(o.rel);
+    if (a > 120) continue;
+    let cost = a;
+    if (inName && e.name === inName) cost -= 300;
+    else if (a > 75) continue;
+    cost += 60 * Math.max(0, inRank - (RANK[e.cls] ?? 2)); // Abstieg auf kleinere Straße bestrafen
+    if (e.ramp && !inEdge?.ramp) cost += 90; // Auf-/Abfahrten meiden
+    if (inName && e.name && e.name !== inName) cost += 15;
+    if (cost < bestCost) { bestCost = cost; best = o.id; }
+  }
+  return best;
+}
+
+/** Aus Abzweigen (rel = Winkel zur Fahrtrichtung) links/geradeaus/rechts und „bleib auf der Straße“ machen */
+function pickOptions(outs, inEdge) {
   const opt = {};
   const sorted = (list, target) => [...list].sort((x, y) => Math.abs(x.rel - target) - Math.abs(y.rel - target)).map((o) => o.id);
   const closest = (list, target) => sorted(list, target)[0];
@@ -120,8 +171,57 @@ export function junctionOptions(g, prev, node) {
   opt.rights = sorted(outs.filter((o) => o.rel > 25 && o.id !== opt.straight), 90);
   opt.left = opt.lefts[0];
   opt.right = opt.rights[0];
-  opt.auto = opt.straight ?? closest(outs, 0);
+  // Ohne Wahl: auf derselben Straße bleiben. Gleicher Name/Nummer gewinnt, sonst die
+  // gleichrangige Straße; kleinere Straßen und Auffahrten nur, wenn es nicht anders geht.
+  opt.auto = autoBranch(outs, inEdge) ?? opt.straight ?? closest(outs, 0);
   opt.count = outs.length;
+  return opt;
+}
+
+/** Kreisverkehr: alle Ausfahrten sammeln, gefahren wird gegen den Uhrzeigersinn (Rechtsverkehr). */
+export function roundaboutOptions(g, prev, entry) {
+  // Ring-Knoten einsammeln
+  const ring = [entry]; const seen = new Set([entry]);
+  let cur = entry;
+  for (let i = 0; i < 500; i++) {
+    const nxt = [...g.adj.get(cur).entries()].find(([n, e]) => e.ring && !seen.has(n));
+    if (!nxt) break;
+    cur = nxt[0]; ring.push(cur); seen.add(cur);
+  }
+  if (ring.length < 3) return null;
+  const kx = Math.cos((g.nodes.get(entry)[1] * Math.PI) / 180);
+  const cx = ring.reduce((a, n) => a + g.nodes.get(n)[0], 0) / ring.length;
+  const cy = ring.reduce((a, n) => a + g.nodes.get(n)[1], 0) / ring.length;
+  // Richtung bestimmen: Kreuzprodukt > 0 = gegen den Uhrzeigersinn
+  const ccw = (a, b) => {
+    const A = g.nodes.get(a); const B = g.nodes.get(b);
+    return ((A[0] - cx) * kx) * (B[1] - A[1]) - (A[1] - cy) * ((B[0] - A[0]) * kx) > 0;
+  };
+  const ringNbrs = [...g.adj.get(entry).entries()].filter(([, e]) => e.ring).map(([n]) => n);
+  let step = ringNbrs.find((n) => ccw(entry, n));
+  if (step === undefined) return null;
+  // Rundfahrt: Ausfahrten in Reihenfolge
+  const inB = bearing(g.nodes.get(prev), g.nodes.get(entry));
+  const outs = []; const paths = new Map();
+  const path = []; let a = entry; let b = step;
+  for (let i = 0; i < 500 && b !== entry; i++) {
+    path.push(b);
+    for (const [n, e] of g.adj.get(b)) {
+      if (e.ring || n === a) continue;
+      outs.push({ id: n, rel: norm180(edgeBearing(g, b, n) - inB), e });
+      paths.set(n, [...path]);
+    }
+    const nxt = [...g.adj.get(b).entries()].find(([n, e]) => e.ring && n !== a);
+    if (!nxt) break;
+    a = b; b = nxt[0];
+  }
+  if (!outs.length) return null;
+  const opt = pickOptions(outs.filter((o) => o.id !== prev), g.adj.get(prev)?.get(entry));
+  // Im Kreisverkehr ist „geradeaus“ die Ausfahrt, die am ehesten gegenüber liegt
+  opt.straight ??= [...outs].sort((x, y) => Math.abs(x.rel) - Math.abs(y.rel))[0]?.id;
+  opt.auto ??= opt.straight;
+  opt.ring = paths;
+  opt.roundabout = true;
   return opt;
 }
 
@@ -176,11 +276,28 @@ async function loadTile(g, tx, ty) {
     if (cls === 'service' && f.props.service) continue; // Parkplätze, Einfahrten
     if (cls === 'path' && f.props.subclass !== 'cycleway') continue; // nur Radwege, keine Fußwege
     for (const line of f.lines) {
+      // geschlossene, kleine Ringe sind Kreisverkehre
+      const closed = line.length > 3 && line[0][0] === line[line.length - 1][0] && line[0][1] === line[line.length - 1][1];
+      let ring = false;
+      if (closed) {
+        const ll = line.map(([x, y]) => pxToLngLat(tx, ty, x, y, extent));
+        let len = 0; for (let i = 1; i < ll.length; i++) len += haversine(ll[i - 1], ll[i]);
+        ring = len < 500;
+      }
+      const info = { label: CLASS_LABEL[cls] || '', cls, name: '', ring, ramp: !!f.props.ramp };
       for (const part of clipLine(line, extent)) {
-        addLine(g, part.map(([x, y]) => pxToLngLat(tx, ty, x, y, extent)), CLASS_LABEL[cls] || '');
+        addLine(g, part.map(([x, y]) => pxToLngLat(tx, ty, x, y, extent)), info);
       }
     }
   }
+  try {
+    const names = decodeLayer(buf, 'transportation_name');
+    for (const f of names.features) {
+      const name = f.props['name:latin'] || f.props.name || f.props.ref;
+      if (f.type !== 2 || !name) continue;
+      for (const line of f.lines) for (const part of clipLine(line, names.extent)) addNames(g, part.map(([x, y]) => pxToLngLat(tx, ty, x, y, names.extent)), name);
+    }
+  } catch { /* ohne Namen geht es auch */ }
   g.tiles.add(key);
 }
 
@@ -235,7 +352,7 @@ async function extendToJunction() {
     const outs = [...g.adj.get(roam.cur).keys()].filter((n) => n !== roam.prev);
     if (outs.length === 1) {
       const next = outs[0];
-      pushPoint(g.nodes.get(next), next, g.adj.get(roam.cur).get(next));
+      pushPoint(g.nodes.get(next), next, edgeLabel(g.adj.get(roam.cur).get(next)));
       roam.prev = roam.cur; roam.cur = next;
       continue;
     }
@@ -253,7 +370,14 @@ async function takeJunction() {
   if (o.deadEnd) next = roam.prev; // wenden
   else next = (roam.choice && (o[roam.choice + 's']?.[roam.choiceIdx || 0] ?? o[roam.choice])) || o.auto;
   roam.choice = null; roam.choiceIdx = 0;
-  pushPoint(g.nodes.get(next), next, g.adj.get(roam.cur).get(next));
+  // Kreisverkehr: erst den Ring entlang bis zur Ausfahrt
+  if (o.ring && o.ring.has(next)) {
+    for (const n of o.ring.get(next)) {
+      pushPoint(g.nodes.get(n), n, edgeLabel(g.adj.get(roam.cur).get(n)) || 'Kreisverkehr');
+      roam.prev = roam.cur; roam.cur = n;
+    }
+  }
+  pushPoint(g.nodes.get(next), next, edgeLabel(g.adj.get(roam.cur).get(next)));
   roam.prev = roam.cur; roam.cur = next;
   await extendToJunction();
 }
@@ -279,10 +403,10 @@ export const startRoam = serialize(async (p, maxSnap = 400) => {
   const s = snap(p);
   if (!s || haversine(s.pt, p) > maxSnap) throw new Error('Keine Straße in der Nähe – tippe näher an eine Straße.');
   Object.assign(roam, { coords: [], ids: [], names: [], rawDist: [], choice: null, active: true });
-  pushPoint(s.pt, null, roam.g.adj.get(s.a).get(s.b));
+  pushPoint(s.pt, null, edgeLabel(roam.g.adj.get(s.a).get(s.b)));
   roam.startU = s.a;
   roam.prev = s.a; roam.cur = s.b;
-  pushPoint(roam.g.nodes.get(s.b), s.b, roam.g.adj.get(s.a).get(s.b));
+  pushPoint(roam.g.nodes.get(s.b), s.b, edgeLabel(roam.g.adj.get(s.a).get(s.b)));
   await extendToJunction();
   return rebuildProfile();
 });

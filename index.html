@@ -103,7 +103,7 @@
       <div class="gearbox">
         <button id="gearDown" class="round">−</button>
         <div class="gear">
-          <div class="gear-num"><span id="gearNum">12</span><span class="of">/ 24</span></div>
+          <div class="gear-num"><span id="gearNum">12</span><span class="of" id="gearOf">/ 24</span></div>
           <div class="gear-bar" id="gearBar"></div>
           <div class="gear-sub" id="gearSub">Übersetzung 2,40 · nativ</div>
         </div>
@@ -211,7 +211,7 @@
       <h2>Einstellungen</h2>
       <label>Fahrergewicht (kg) <input id="sRider" type="number" min="30" max="150" step="0.5"></label>
       <label>Radgewicht (kg) <input id="sBike" type="number" min="5" max="25" step="0.5"></label>
-      <label>Schaltung
+      <label>Widerstand
         <select id="sEngine">
           <option value="auto">Automatisch (nativ, falls Trainer es kann)</option>
           <option value="native">Nativ im Trainer (Zwift-Protokoll)</option>
@@ -219,23 +219,33 @@
         </select>
       </label>
       <fieldset>
-        <legend>Echte Übersetzung am Trainer (nur für „Simuliert“)</legend>
-        <label>Gänge <select id="sGearScale">
-          <option value="100">normal (wie Zwift)</option><option value="115">etwas schwerer</option>
-          <option value="125">schwerer</option><option value="140">deutlich schwerer</option><option value="160">sehr schwer</option>
+        <legend>Schaltung</legend>
+        <label>Art <select id="sShiftMode">
+          <option value="real">Realistisch 2×12</option>
+          <option value="zwift">Digital 24 Gänge</option>
         </select></label>
+        <label class="real-only">Kettenblätter <select id="sRings"></select></label>
+        <label class="real-only">Kassette <select id="sCassette"></select></label>
+        <p class="muted small" id="gearPreview"></p>
+        <label>Feintuning <select id="sGearScale">
+          <option value="100">exakt</option><option value="110">etwas schwerer (+10 %)</option>
+          <option value="125">schwerer (+25 %)</option><option value="140">deutlich schwerer (+40 %)</option><option value="160">sehr schwer (+60 %)</option>
+        </select></label>
+      </fieldset>
+      <fieldset>
+        <legend>Echte Übersetzung am Trainer (nur für „Simuliert“)</legend>
         <label>Kettenblatt <input id="sRing" type="number" min="20" max="60"></label>
         <label>Ritzel <input id="sCog" type="number" min="10" max="36"></label>
       </fieldset>
       <label>ERG-Schritt (W) <input id="sErgStep" type="number" min="1" max="50"></label>
       <label>Steigungs-Schritt (%) <input id="sGradeStep" type="number" min="0.1" max="5" step="0.1"></label>
-      <p class="muted small">Erkunden: Click v2 Z = links, Y = geradeaus, A = rechts (Tastatur ← / → abbiegen, G geradeaus, U umdrehen). Ohne Wahl geht es geradeaus bzw. der Straße nach.</p>
+      <p class="muted small">Erkunden: Click v2 Z = links, Y = geradeaus, A = rechts (Tastatur ← / → abbiegen, G geradeaus, U umdrehen). Ohne Wahl bleibst du auf derselben Straße. Im Kreisverkehr heißt geradeaus: gegenüberliegende Ausfahrt.</p>
       <p class="muted small">Tasten: Click „+“ schwerer, „−“ leichter. Click v2: B leichter, Y/A Steigung bzw. Watt ±, Z wechselt ERG ↔ Steigung. Tastatur: ↑/↓ Gang, +/− Wert, E Modus.</p>
       <p class="muted small">Version <span id="version"></span></p>
       <div class="actions"><button value="ok" class="primary">Fertig</button></div>
     </form>
   </dialog>
 
-  <script type="module" src="js/app.js?v=1.10.0"></script>
+  <script type="module" src="js/app.js?v=1.11.0"></script>
 </body>
 </html>

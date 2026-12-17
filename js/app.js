@@ -2,32 +2,34 @@ import {
   UUID, RIDE_ON, ftms, zwiftHub, parseIndoorBikeData, describeFtmsResponse,
   decodeZwiftNotification, DEFAULT_BINDINGS, BTN_LABEL, GEAR_RATIOS, DEFAULT_GEAR,
   equivalentGrade, stepSpeed,
-} from './protocol.js?v=1.10.0';
+} from './protocol.js?v=1.11.0';
 import {
   ride, rideGrade, rideAdvance, initMap, loadPreset, restoreRoute, loadGpxFile, restartRoute,
   startDrawing, finishDrawing, cancelDrawing, setRouteStatus, drawProfile, PRESETS,
   setRoamProfile, pickStartOnMap, clearRoute, undoDrawPoint,
   zoomBy,
-} from './ride.js?v=1.10.0';
-import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.10.0';
-import { positionAt } from './route.js?v=1.10.0';
-import { buildTcx, saveFile } from './export.js?v=1.10.0';
-import { randomPlace } from './places.js?v=1.10.0';
-import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.10.0';
-import { getSession, signIn, signUp, signOut, sync as cloudSync, markDeleted } from './cloud.js?v=1.10.0';
-import { every } from './ticker.js?v=1.10.0';
-import { playReplay } from './replay.js?v=1.10.0';
-import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.10.0';
-import { BTN } from './protocol.js?v=1.10.0';
+} from './ride.js?v=1.11.0';
+import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.11.0';
+import { positionAt } from './route.js?v=1.11.0';
+import { buildTcx, saveFile } from './export.js?v=1.11.0';
+import { randomPlace } from './places.js?v=1.11.0';
+import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.11.0';
+import { getSession, signIn, signUp, signOut, sync as cloudSync, markDeleted } from './cloud.js?v=1.11.0';
+import { every } from './ticker.js?v=1.11.0';
+import { playReplay } from './replay.js?v=1.11.0';
+import { buildGears, CHAINRINGS, CASSETTES } from './gears.js?v=1.11.0';
+import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.11.0';
+import { BTN } from './protocol.js?v=1.11.0';
 
-const VERSION = '1.10.0';
+const VERSION = '1.11.0';
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 
 // ---------------------------------------------------------------------------
 // Einstellungen
 // ---------------------------------------------------------------------------
-const DEFAULTS = { riderKg: 75, bikeKg: 9, engine: 'auto', ring: 34, cog: 14, ergStep: 10, gradeStep: 0.5, gearScale: 125 };
+const DEFAULTS = { riderKg: 75, bikeKg: 9, engine: 'auto', ring: 34, cog: 14, ergStep: 10, gradeStep: 0.5, gearScale: 100, shiftMode: 'real', rings: '52/36', cassette: '11-30' };
+const STRING_SETTINGS = new Set(['engine', 'shiftMode', 'rings', 'cassette']);
 const profiles = loadProfiles();
 const profile = profiles.current;
 const firstProfileId = profiles.list[0].id;
@@ -51,7 +53,18 @@ const state = {
 
 /** Steigung, die gerade gilt: aus der Strecke oder manuell */
 // Übersetzung des aktuellen Gangs, mit einstellbarer Härte (Einstellungen → „Gänge“)
-function gearRatio(g = state.gear) { return GEAR_RATIOS[g - 1] * (settings.gearScale || 100) / 100; }
+let gears = buildGears(settings);
+if (state.gear > gears.length) state.gear = Math.ceil(gears.length / 2);
+function gearRatio(g = state.gear) { return gears[Math.min(g, gears.length) - 1].ratio * (settings.gearScale || 100) / 100; }
+/** Schaltung neu aufbauen und den Gang mit der ähnlichsten Übersetzung wählen */
+function rebuildGears() {
+  const before = gearRatio();
+  gears = buildGears(settings);
+  let best = 1;
+  gears.forEach((g, i) => { if (Math.abs(g.ratio * (settings.gearScale || 100) / 100 - before) < Math.abs(gearRatio(best) - before)) best = i + 1; });
+  state.gear = best;
+  localStorage.setItem('gear', best);
+}
 
 // Steigung der Strecke ändert sich am Trainer nur sanft (max. 0,4 % pro Sekunde)
 let smoothRouteGrade = null;
@@ -469,7 +482,7 @@ function doAction(action) {
 }
 
 function shift(d) {
-  const g = Math.max(1, Math.min(GEAR_RATIOS.length, state.gear + d));
+  const g = Math.max(1, Math.min(gears.length, state.gear + d));
   if (g === state.gear) return;
   state.gear = g;
   localStorage.setItem('gear', g);
@@ -1046,11 +1059,13 @@ function renderControls(flash = false) {
   $('panelSim').classList.toggle('hidden', state.mode === 'erg');
   $('panelErg').classList.toggle('hidden', state.mode !== 'erg');
   $('gearNum').textContent = state.gear;
+  $('gearOf').textContent = `/ ${gears.length}`;
   const ratio = gearRatio();
+  const combo = gears[state.gear - 1]?.label;
   const how = !trainer.cp && !DEMO ? 'Trainer nicht verbunden' : (useNative() ? 'nativ im Trainer' : 'simuliert über Steigung');
   if (state.mode === 'route') renderRouteInfo();
-  $('gearSub').textContent = `Übersetzung ${ratio.toFixed(2).replace('.', ',')} · ${how}`;
-  $('gearBar').innerHTML = GEAR_RATIOS.map((r, i) => `<i class="${i < state.gear ? 'on' : ''}" style="height:${6 + (i / 23) * 20}px"></i>`).join('');
+  $('gearSub').textContent = `${combo ? combo + ' · ' : ''}Übersetzung ${ratio.toFixed(2).replace('.', ',')} · ${how}`;
+  $('gearBar').innerHTML = gears.map((r, i) => `<i class="${i < state.gear ? 'on' : ''}" style="height:${6 + (i / Math.max(1, gears.length - 1)) * 20}px"></i>`).join('');
   $('gradeVal').textContent = fmt1(state.grade);
   $('gradeSlider').value = state.grade;
   $('ergVal').textContent = state.ergTarget;
@@ -1262,17 +1277,29 @@ function initUi() {
   };
 
   const dlg = $('settings');
-  const fields = { sRider: 'riderKg', sBike: 'bikeKg', sEngine: 'engine', sRing: 'ring', sCog: 'cog', sErgStep: 'ergStep', sGradeStep: 'gradeStep', sGearScale: 'gearScale' };
+  const fields = { sRider: 'riderKg', sBike: 'bikeKg', sEngine: 'engine', sRing: 'ring', sCog: 'cog', sErgStep: 'ergStep', sGradeStep: 'gradeStep', sGearScale: 'gearScale', sShiftMode: 'shiftMode', sRings: 'rings', sCassette: 'cassette' };
+  $('sRings').innerHTML = Object.keys(CHAINRINGS).map((k) => `<option value="${k}">${k}</option>`).join('');
+  $('sCassette').innerHTML = Object.keys(CASSETTES).map((k) => `<option value="${k}">${k}</option>`).join('');
+  const gearPreview = () => {
+    const s = { shiftMode: $('sShiftMode').value, rings: $('sRings').value, cassette: $('sCassette').value };
+    document.querySelectorAll('.real-only').forEach((el) => el.classList.toggle('hidden', s.shiftMode !== 'real'));
+    const list = buildGears(s);
+    $('gearPreview').textContent = `${list.length} Gänge: ` + list.map((g) => (g.label ? g.label + ' ' : '') + g.ratio.toFixed(2).replace('.', ',')).join(' · ');
+  };
+  ['sShiftMode', 'sRings', 'sCassette'].forEach((id) => { $(id).onchange = gearPreview; });
   $('btnSettings').onclick = () => {
     for (const [id, k] of Object.entries(fields)) $(id).value = settings[k];
+    if (!$('sGearScale').value) $('sGearScale').value = '100';
+    gearPreview();
     dlg.showModal();
   };
   dlg.addEventListener('close', () => {
     for (const [id, k] of Object.entries(fields)) {
       const v = $(id).value;
-      settings[k] = k === 'engine' ? v : (Number(v) || DEFAULTS[k]);
+      settings[k] = STRING_SETTINGS.has(k) ? (v || DEFAULTS[k]) : (Number(v) || DEFAULTS[k]);
     }
     saveSettings();
+    rebuildGears();
     renderControls();
     applyResistance(true);
   });
