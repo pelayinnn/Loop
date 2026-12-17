@@ -3,17 +3,20 @@
 // ---------------------------------------------------------------------------
 // BLE-UUIDs
 // ---------------------------------------------------------------------------
+// Alle UUIDs als volle 128-bit-Strings. Bluefy (iPad) meldete mit Zahlen-UUIDs beim Verbinden
+// „Request payload could not be parsed“; Strings versteht jeder Browser.
+const u16 = (n) => `0000${n.toString(16).padStart(4, '0')}-0000-1000-8000-00805f9b34fb`;
 export const UUID = {
-  FTMS: 0x1826,
-  INDOOR_BIKE_DATA: 0x2ad2,
-  FTMS_CONTROL_POINT: 0x2ad9,
-  FTMS_STATUS: 0x2ada,
-  CPS: 0x1818,
-  HRS: 0x180d,
-  HR_MEASUREMENT: 0x2a37,
-  BATTERY: 0x180f,
-  BATTERY_LEVEL: 0x2a19,
-  DEVICE_INFO: 0x180a,
+  FTMS: u16(0x1826),
+  INDOOR_BIKE_DATA: u16(0x2ad2),
+  FTMS_CONTROL_POINT: u16(0x2ad9),
+  FTMS_STATUS: u16(0x2ada),
+  CPS: u16(0x1818),
+  HRS: u16(0x180d),
+  HR_MEASUREMENT: u16(0x2a37),
+  BATTERY: u16(0x180f),
+  BATTERY_LEVEL: u16(0x2a19),
+  DEVICE_INFO: u16(0x180a),
   // Zwift-Dienst: neue Geräte (Click v2, Ride, KICKR CORE 2) nutzen 0xFC82,
   // ältere (Click v1, Zwift Hub, KICKR CORE Zwift One) den 128-bit-Dienst.
   ZWIFT_SHORT: '0000fc82-0000-1000-8000-00805f9b34fb',

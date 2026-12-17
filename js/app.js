@@ -2,24 +2,24 @@ import {
   UUID, RIDE_ON, ftms, zwiftHub, parseIndoorBikeData, describeFtmsResponse,
   decodeZwiftNotification, DEFAULT_BINDINGS, BTN_LABEL, GEAR_RATIOS, DEFAULT_GEAR,
   equivalentGrade, stepSpeed,
-} from './protocol.js?v=1.8.3';
+} from './protocol.js?v=1.8.4';
 import {
   ride, rideGrade, rideAdvance, initMap, loadPreset, restoreRoute, loadGpxFile, restartRoute,
   startDrawing, finishDrawing, cancelDrawing, setRouteStatus, drawProfile, PRESETS,
   setRoamProfile, pickStartOnMap, clearRoute, undoDrawPoint,
-} from './ride.js?v=1.8.3';
-import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.8.3';
-import { positionAt } from './route.js?v=1.8.3';
-import { buildTcx, saveFile } from './export.js?v=1.8.3';
-import { randomPlace } from './places.js?v=1.8.3';
-import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.8.3';
-import { getSession, signIn, signUp, signOut, sync as cloudSync, markDeleted } from './cloud.js?v=1.8.3';
-import { every } from './ticker.js?v=1.8.3';
-import { playReplay } from './replay.js?v=1.8.3';
-import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.8.3';
-import { BTN } from './protocol.js?v=1.8.3';
+} from './ride.js?v=1.8.4';
+import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.8.4';
+import { positionAt } from './route.js?v=1.8.4';
+import { buildTcx, saveFile } from './export.js?v=1.8.4';
+import { randomPlace } from './places.js?v=1.8.4';
+import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.8.4';
+import { getSession, signIn, signUp, signOut, sync as cloudSync, markDeleted } from './cloud.js?v=1.8.4';
+import { every } from './ticker.js?v=1.8.4';
+import { playReplay } from './replay.js?v=1.8.4';
+import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.8.4';
+import { BTN } from './protocol.js?v=1.8.4';
 
-const VERSION = '1.8.3';
+const VERSION = '1.8.4';
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -138,7 +138,7 @@ async function connectTrainer() {
     device.addEventListener('gattserverdisconnected', onTrainerDisconnected);
     await setupTrainer();
   } catch (e) {
-    if (e.name !== 'NotFoundError') { log('Trainer:', e.message); setDevStatus('btnTrainer', 'error', 'Trainer: Fehler'); }
+    if (e.name !== 'NotFoundError') { log('Trainer:', e.name, e.message); setDevStatus('btnTrainer', 'error', 'Trainer: Fehler'); alertBanner('Trainer-Verbindung fehlgeschlagen: ' + escHtml(e.message || e.name)); }
   }
 }
 
