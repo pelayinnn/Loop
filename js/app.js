@@ -2,26 +2,26 @@ import {
   UUID, RIDE_ON, ftms, zwiftHub, parseIndoorBikeData, describeFtmsResponse,
   decodeZwiftNotification, DEFAULT_BINDINGS, BTN_LABEL, GEAR_RATIOS, DEFAULT_GEAR,
   equivalentGrade, stepSpeed,
-} from './protocol.js?v=1.11.0';
+} from './protocol.js?v=1.12.0';
 import {
   ride, rideGrade, rideAdvance, initMap, loadPreset, restoreRoute, loadGpxFile, restartRoute,
   startDrawing, finishDrawing, cancelDrawing, setRouteStatus, drawProfile, PRESETS,
   setRoamProfile, pickStartOnMap, clearRoute, undoDrawPoint,
   zoomBy,
-} from './ride.js?v=1.11.0';
-import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.11.0';
-import { positionAt } from './route.js?v=1.11.0';
-import { buildTcx, saveFile } from './export.js?v=1.11.0';
-import { randomPlace } from './places.js?v=1.11.0';
-import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.11.0';
-import { getSession, signIn, signUp, signOut, sync as cloudSync, markDeleted } from './cloud.js?v=1.11.0';
-import { every } from './ticker.js?v=1.11.0';
-import { playReplay } from './replay.js?v=1.11.0';
-import { buildGears, CHAINRINGS, CASSETTES } from './gears.js?v=1.11.0';
-import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.11.0';
-import { BTN } from './protocol.js?v=1.11.0';
+} from './ride.js?v=1.12.0';
+import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.12.0';
+import { positionAt } from './route.js?v=1.12.0';
+import { buildTcx, saveFile } from './export.js?v=1.12.0';
+import { randomPlace } from './places.js?v=1.12.0';
+import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.12.0';
+import { getSession, signIn, signUp, signOut, sync as cloudSync, markDeleted } from './cloud.js?v=1.12.0';
+import { every } from './ticker.js?v=1.12.0';
+import { playReplay } from './replay.js?v=1.12.0';
+import { buildGears, CHAINRINGS, CASSETTES } from './gears.js?v=1.12.0';
+import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.12.0';
+import { BTN } from './protocol.js?v=1.12.0';
 
-const VERSION = '1.11.0';
+const VERSION = '1.12.0';
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -688,8 +688,15 @@ async function stopActivity() {
   const sum = summarize(track);
   $('actName').value = `${act.place || 'Fahrt'} – ${d.toLocaleDateString('de-DE')}`;
   $('endSummary').innerHTML = summaryHtml(sum);
-  try { await playReplay({ name: act.place || 'Deine Fahrt', samples: track, summary: sum, closeLabel: 'Weiter' }); } catch (e) { log('Rückblick:', e.message); }
+  let how = 'close';
+  try { how = await playReplay({ name: act.place || 'Deine Fahrt', samples: track, summary: sum, closeLabel: 'Speichern …', resumeLabel: 'Weiterfahren' }); } catch (e) { log('Rückblick:', e.message); }
+  if (how === 'resume') { resumeAfterEnd(); return; }
   $('endDlg').showModal();
+}
+/** Doch nicht fertig: Aktivität läuft weiter */
+function resumeAfterEnd() {
+  if ($('endDlg').open) $('endDlg').close();
+  startActivity();
 }
 async function finishSave() {
   try {
@@ -1230,6 +1237,7 @@ function initUi() {
   $('btnStop').onclick = stopActivity;
   $('endSave').onclick = finishSave;
   $('endDelete').onclick = finishDelete;
+  $('endResume').onclick = resumeAfterEnd;
   $('endDlg').addEventListener('cancel', (e) => e.preventDefault()); // nur über Speichern/Löschen schließen
   $('btnHistory').onclick = openHistory;
   $('histClose').onclick = () => $('historyDlg').close();

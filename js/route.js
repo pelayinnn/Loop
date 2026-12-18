@@ -52,6 +52,13 @@ export function resample(coords, step = 10) {
   return out;
 }
 
+/** Median über ±half Punkte: einzelne Ausreißer (Brücken, Gebäudekanten) fallen raus */
+function movingMedian(arr, half) {
+  return arr.map((_, i) => {
+    const w = arr.slice(Math.max(0, i - half), i + half + 1).sort((a, b) => a - b);
+    return w[w.length >> 1];
+  });
+}
 function movingAverage(arr, half) {
   const out = new Array(arr.length);
   for (let i = 0; i < arr.length; i++) {
@@ -70,7 +77,7 @@ export function buildProfile(points, elevations) {
   const dist = [0];
   for (let i = 1; i < points.length; i++) dist.push(dist[i - 1] + haversine(points[i - 1], points[i]));
   // Höhenraster ist ~15 m grob: stark glätten (~±80 m), sonst springt die Steigung
-  const ele = movingAverage(movingAverage(elevations, 8), 4);
+  const ele = movingAverage(movingAverage(movingMedian(elevations, 5), 8), 4);
   const grade = new Array(points.length);
   for (let i = 0; i < points.length; i++) {
     const a = Math.max(0, i - 5);
@@ -117,7 +124,6 @@ export async function fetchRoute(points, profile = 'bike') {
   return j.routes[0].geometry.coordinates;
 }
 
-const ZOOM = 13;
 function lngLatToTile(lng, lat, z) {
   const n = 2 ** z;
   const x = ((lng + 180) / 360) * n;
@@ -126,11 +132,8 @@ function lngLatToTile(lng, lat, z) {
   return [x, y];
 }
 
-async function loadTile(z, x, y) {
-  const url = ELEVATION_TILES.replace('{z}', z).replace('{x}', x).replace('{y}', y);
-  const r = await fetch(url);
-  if (!r.ok) throw new Error('Höhendaten fehlen');
-  const bmp = await createImageBitmap(await r.blob());
+async function decodeImage(blob) {
+  const bmp = await createImageBitmap(blob);
   const c = document.createElement('canvas');
   c.width = bmp.width; c.height = bmp.height;
   const ctx = c.getContext('2d', { willReadFrequently: true });
@@ -138,38 +141,88 @@ async function loadTile(z, x, y) {
   return { size: bmp.width, data: ctx.getImageData(0, 0, bmp.width, bmp.height).data };
 }
 
-/** Höhe (m) für jeden Punkt aus Terrarium-Kacheln (Zoom 13, ~15 m Raster). */
-const tileCache = new Map(); // bleibt erhalten, damit Freie Fahrt schnell nachladen kann
-export async function fetchElevations(points, onProgress) {
-  const cache = new Map();
-  const needed = new Set();
-  for (const p of points) {
-    const [x, y] = lngLatToTile(p[0], p[1], ZOOM);
-    needed.add(`${Math.floor(x)}/${Math.floor(y)}`);
+// Höhenquellen, beste zuerst:
+// 1) Mapterhorn z14 – amtliche Geländemodelle (z. B. Spanien 2 m, ohne Gebäude), wo vorhanden
+// 2) Mapterhorn z12 – weltweit (Copernicus)
+// 3) AWS Terrarium z13 – Rückfall, falls Mapterhorn nicht erreichbar ist
+const MAPTERHORN = 'https://download.mapterhorn.com/';
+let pmLib = null;
+const archives = new Map();
+const missing = new Set(); // Gebiete ohne hochaufgelöstes Archiv
+async function mapterhornTile(z, x, y) {
+  pmLib ??= import('../vendor/pmtiles.min.js');
+  const { PMTiles } = await pmLib;
+  const name = z <= 12 ? 'planet' : `6-${x >> (z - 6)}-${y >> (z - 6)}`;
+  if (missing.has(name)) return null;
+  if (!archives.has(name)) archives.set(name, new PMTiles(MAPTERHORN + name + '.pmtiles'));
+  try {
+    const t = await archives.get(name).getZxy(z, x, y);
+    if (!t?.data) return null;
+    return await decodeImage(new Blob([t.data], { type: 'image/webp' }));
+  } catch (e) {
+    if (z > 12) { missing.add(name); return null; } // Archiv gibt es dort nicht → gröbere Quelle
+    throw e;
   }
-  let done = 0;
-  await Promise.all([...needed].map(async (k) => {
-    const [x, y] = k.split('/').map(Number);
-    if (!tileCache.has(k)) tileCache.set(k, loadTile(ZOOM, x, y).catch((e) => { tileCache.delete(k); throw e; }));
-    cache.set(k, await tileCache.get(k));
-    onProgress?.(++done / needed.size);
-  }));
-  const sample = (tile, px, py) => {
-    const s = tile.size;
-    const i = (Math.min(s - 1, Math.max(0, py)) * s + Math.min(s - 1, Math.max(0, px))) * 4;
+}
+async function awsTile(z, x, y) {
+  const r = await fetch(ELEVATION_TILES.replace('{z}', z).replace('{x}', x).replace('{y}', y));
+  if (!r.ok) throw new Error('Höhendaten fehlen');
+  return decodeImage(await r.blob());
+}
+const DEM_SOURCES = [
+  { id: 'mh14', z: 14, load: (x, y) => mapterhornTile(14, x, y) },
+  { id: 'mh12', z: 12, load: (x, y) => mapterhornTile(12, x, y) },
+  { id: 'aws13', z: 13, load: (x, y) => awsTile(13, x, y) },
+];
+export let demSourceUsed = '';
+
+const tileCache = new Map(); // bleibt erhalten, damit Freie Fahrt schnell nachladen kann
+function demTile(src, x, y) {
+  const k = `${src.id}/${x}/${y}`;
+  if (!tileCache.has(k)) tileCache.set(k, src.load(x, y).catch((e) => { tileCache.delete(k); throw e; }));
+  return tileCache.get(k);
+}
+const sampleTile = (tile, x, y) => {
+  const s = tile.size;
+  const fx = (x - Math.floor(x)) * s - 0.5;
+  const fy = (y - Math.floor(y)) * s - 0.5;
+  const px = (ix, iy) => {
+    const i = (Math.min(s - 1, Math.max(0, iy)) * s + Math.min(s - 1, Math.max(0, ix))) * 4;
     return tile.data[i] * 256 + tile.data[i + 1] + tile.data[i + 2] / 256 - 32768;
   };
-  return points.map((p) => {
-    const [x, y] = lngLatToTile(p[0], p[1], ZOOM);
-    const tile = cache.get(`${Math.floor(x)}/${Math.floor(y)}`);
-    const fx = (x - Math.floor(x)) * tile.size - 0.5;
-    const fy = (y - Math.floor(y)) * tile.size - 0.5;
-    const x0 = Math.floor(fx); const y0 = Math.floor(fy);
-    const tx = fx - x0; const ty = fy - y0;
-    const e00 = sample(tile, x0, y0); const e10 = sample(tile, x0 + 1, y0);
-    const e01 = sample(tile, x0, y0 + 1); const e11 = sample(tile, x0 + 1, y0 + 1);
-    return (e00 * (1 - tx) + e10 * tx) * (1 - ty) + (e01 * (1 - tx) + e11 * tx) * ty;
-  });
+  const x0 = Math.floor(fx); const y0 = Math.floor(fy);
+  const tx = fx - x0; const ty = fy - y0;
+  return (px(x0, y0) * (1 - tx) + px(x0 + 1, y0) * tx) * (1 - ty) + (px(x0, y0 + 1) * (1 - tx) + px(x0 + 1, y0 + 1) * tx) * ty;
+};
+
+/** Höhe (m) für jeden Punkt – aus der besten verfügbaren Quelle. */
+export async function fetchElevations(points, onProgress) {
+  // Kacheln je Quelle gruppieren; fehlt eine Kachel, rutschen ihre Punkte zur nächsten Quelle
+  let todo = points.map((p, i) => i);
+  const out = new Array(points.length);
+  let done = 0; const total = Math.max(1, new Set(points.map((p) => lngLatToTile(p[0], p[1], 14).map(Math.floor).join('/'))).size);
+  for (const src of DEM_SOURCES) {
+    if (!todo.length) break;
+    const byTile = new Map();
+    for (const i of todo) {
+      const [x, y] = lngLatToTile(points[i][0], points[i][1], src.z);
+      const k = `${Math.floor(x)}/${Math.floor(y)}`;
+      if (!byTile.has(k)) byTile.set(k, []);
+      byTile.get(k).push([i, x, y]);
+    }
+    const rest = [];
+    await Promise.all([...byTile].map(async ([k, list]) => {
+      const [tx, ty] = k.split('/').map(Number);
+      let tile = null;
+      try { tile = await demTile(src, tx, ty); } catch (e) { if (src === DEM_SOURCES[DEM_SOURCES.length - 1]) throw e; }
+      if (!tile) { rest.push(...list.map((l) => l[0])); return; }
+      for (const [i, x, y] of list) out[i] = sampleTile(tile, x, y);
+      demSourceUsed = src.id;
+      onProgress?.(Math.min(1, ++done / total));
+    }));
+    todo = rest;
+  }
+  return out;
 }
 
 /** GPX-Datei lesen: gibt [lon,lat] zurück. */

@@ -1,6 +1,6 @@
 // Rückblick: ein paar Sekunden Flug über die gefahrene Strecke, Zahlen zählen mit.
-import { ensureMapLib, MAP_STYLE } from './ride.js?v=1.11.0';
-import { ELEVATION_TILES } from './route.js?v=1.11.0';
+import { ensureMapLib, MAP_STYLE } from './ride.js?v=1.12.0';
+import { ELEVATION_TILES } from './route.js?v=1.12.0';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n, d = 0) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -15,14 +15,16 @@ function bearing(a, b) {
 }
 
 /** Spielt den Rückblick ab. Gibt ein Promise zurück, das beim Schließen erfüllt wird. */
-export function playReplay({ name, samples, summary: m, closeLabel = 'Schließen' }) {
+export function playReplay({ name, samples, summary: m, closeLabel = 'Schließen', resumeLabel = '' }) {
   return new Promise((resolve) => {
     const pts = samples.filter((s) => s.lat != null);
     const step = Math.max(1, Math.ceil(pts.length / 700));
     const line = []; for (let i = 0; i < pts.length; i += step) line.push([pts[i].lon, pts[i].lat]);
     if (pts.length) line.push([pts[pts.length - 1].lon, pts[pts.length - 1].lat]);
     const hasRoute = line.length >= 2;
-    const DURATION = hasRoute ? Math.min(12000, Math.max(7000, m.distM * 0.4)) : 4000;
+    // Tempo passend zur Länge: kurze Runden kurz, lange Touren länger (aber nie ewig)
+    const km = (m.distM || 0) / 1000;
+    const DURATION = hasRoute ? Math.round(Math.min(25000, Math.max(4000, 3000 + 4000 * Math.sqrt(km)))) : 4000;
 
     const ov = document.createElement('div');
     ov.className = 'replay';
@@ -39,7 +41,7 @@ export function playReplay({ name, samples, summary: m, closeLabel = 'Schließen
         <div class="${m.avgHr ? '' : 'hidden'}"><b id="rpHr">0</b><span>Ø Puls</span></div>
       </div>
       <canvas class="replay-chart" id="rpChart" width="900" height="120"></canvas>
-      <div class="replay-btns"><button id="rpAgain" class="ghost">Nochmal</button><button id="rpClose" class="primary">${closeLabel}</button></div>`;
+      <div class="replay-btns">${resumeLabel ? `<button id="rpResume" class="ghost">${resumeLabel}</button>` : '<button id="rpAgain" class="ghost">Nochmal</button>'}<button id="rpClose" class="primary">${closeLabel}</button></div>`;
     ov.querySelector('.replay-name').textContent = name;
     ov.querySelector('.replay-when').textContent = new Date(samples[0]?.t || Date.now()).toLocaleString('de-DE', { dateStyle: 'full', timeStyle: 'short' });
     document.body.appendChild(ov);
@@ -80,8 +82,9 @@ export function playReplay({ name, samples, summary: m, closeLabel = 'Schließen
     };
 
     let raf = 0; let map = null; let svgPath = null; let svgLen = 0;
-    const close = () => { cancelAnimationFrame(raf); try { map?.remove(); } catch { /* egal */ } ov.remove(); resolve(); };
-    ov.querySelector('#rpClose').onclick = close;
+    const close = (how = 'close') => { cancelAnimationFrame(raf); try { map?.remove(); } catch { /* egal */ } ov.remove(); resolve(how); };
+    ov.querySelector('#rpClose').onclick = () => close('close');
+    const res = ov.querySelector('#rpResume'); if (res) res.onclick = () => close('resume');
 
     // Distanz entlang der Linie für gleichmäßige Bewegung
     const cum = [0];
@@ -131,7 +134,7 @@ export function playReplay({ name, samples, summary: m, closeLabel = 'Schließen
       };
       raf = requestAnimationFrame(tick);
     }
-    ov.querySelector('#rpAgain').onclick = () => { cancelAnimationFrame(raf); run(); };
+    const again = ov.querySelector('#rpAgain'); if (again) again.onclick = () => { cancelAnimationFrame(raf); run(); };
 
     function startSvg() {
       ov.querySelector('#replayMap').classList.add('hidden');

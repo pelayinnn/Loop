@@ -1,0 +1,17 @@
+<!doctype html><script type="module">
+import { fetchElevations, buildProfile, resample } from '/js/route.js';
+import * as R from '/js/route.js';
+const line = (a, b) => { const n = 120; return Array.from({ length: n + 1 }, (_, i) => [a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]); };
+const tests = { 'Muro': [[-5.668, 43.5418], [-5.655, 43.5395]], 'W-O': [[-5.672, 43.5406], [-5.652, 43.5406]], 'N-S': [[-5.664, 43.543], [-5.664, 43.535]], 'Alpe': [[6.0306, 45.0566], [6.0700, 45.0920]], 'Sahara(nur z12)': [[5.0, 25.0], [5.01, 25.01]] };
+const res = {};
+for (const [k, [a, b]] of Object.entries(tests)) {
+  const pts = resample(line(a, b), 10);
+  const t0 = performance.now();
+  try {
+    const e = await fetchElevations(pts);
+    const p = buildProfile(pts, e);
+    res[k] = { src: R.demSourceUsed, ms: Math.round(performance.now() - t0), ele: [Math.min(...e).toFixed(1), Math.max(...e).toFixed(1)], maxGrade: Math.max(...p.grade.map(Math.abs)).toFixed(1), totalKm: (p.total / 1000).toFixed(2) };
+  } catch (err) { res[k] = 'ERR ' + err.message; }
+}
+window.res = res;
+</script>
