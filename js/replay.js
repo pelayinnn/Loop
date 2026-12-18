@@ -1,6 +1,6 @@
 // Rückblick: ein paar Sekunden Flug über die gefahrene Strecke, Zahlen zählen mit.
-import { ensureMapLib, MAP_STYLE } from './ride.js?v=1.12.0';
-import { ELEVATION_TILES } from './route.js?v=1.12.0';
+import { ensureMapLib, MAP_STYLE } from './ride.js?v=1.13.0';
+import { registerDemProtocol, DEM_TILES, addWorldLayersFor } from './worlds.js?v=1.13.0';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n, d = 0) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -156,6 +156,7 @@ export function playReplay({ name, samples, summary: m, closeLabel = 'Schließen
     if (!hasRoute) { ov.classList.add('no-route'); startSvg(); return; }
     ensureMapLib().then((maplibregl) => {
       try {
+        registerDemProtocol(maplibregl);
         map = new maplibregl.Map({ container: ov.querySelector('#replayMap'), style: MAP_STYLE, center: line[0], zoom: 13, pitch: 60, interactive: false, attributionControl: { compact: true }, maxPitch: 75 });
       } catch { map = null; startSvg(); return; }
       bounds = line.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(line[0], line[0]));
@@ -163,9 +164,10 @@ export function playReplay({ name, samples, summary: m, closeLabel = 'Schließen
       const go = () => { if (!started) { started = true; run(); } };
       map.on('error', () => {});
       map.on('load', () => {
-        map.addSource('dem', { type: 'raster-dem', tiles: [ELEVATION_TILES], encoding: 'terrarium', tileSize: 256, maxzoom: 14 });
+        map.addSource('dem', { type: 'raster-dem', tiles: [DEM_TILES], encoding: 'terrarium', tileSize: 256, maxzoom: 14 });
         map.setTerrain({ source: 'dem', exaggeration: 1.3 });
         try { map.setSky({ 'sky-color': '#7fb2e6', 'horizon-color': '#dfe9f3', 'fog-color': '#dfe9f3', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.7, 'fog-ground-blend': 0.6 }); } catch { /* alt */ }
+        try { addWorldLayersFor(map, line); } catch { /* ohne Welt */ }
         map.addSource('all', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: line } } });
         map.addLayer({ id: 'all', type: 'line', source: 'all', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-opacity': 0.55, 'line-width': 4 } });
         map.addSource('done', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } });

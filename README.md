@@ -48,6 +48,15 @@ Der linke Puck des Click v2 hört laut Community-Berichten nach ca. einer Minute
 - **3D-Rad:** Statt eines Punkts fährt ein Rennrad mit Fahrer (three.js, `js/bike3d.js`, gebündelt in `vendor/three-lite.min.js`). Es tritt im Takt deiner Kadenz und neigt sich mit der Steigung. Die Kamera bleibt schräg von oben; das Rad ist dafür vergrößert dargestellt. Vorschau ohne Karte: `tests/bike-preview.html` lokal über einen Webserver öffnen.
 - **Für Strava speichern:** speichert die Fahrt als TCX (GPS, Höhe, Watt, Trittfrequenz, Puls). Auf dem iPad öffnet sich das Teilen-Menü („In Dateien sichern“). Danach auf strava.com/upload hochladen und als „Virtuelle Radfahrt“ markieren. „Fahrt zurücksetzen“ beginnt eine neue Aufzeichnung.
 
+## Virtuelle Welten
+
+Zwei erfundene Inseln (im Atlantik verortet, komplett aus Formeln in `js/worlds.js`):
+
+- **Küste** – flache Küsten- und Landstraße, Leuchtturm auf der Landzunge, Monte (~300 m).
+- **Berge** – flache Seerunde, Klamm, Hochjoch-Pass (1150 m) mit Serpentinen.
+
+Unter „Strecke wählen → Virtuelle Welten“ gibt es feste Runden (Distanz und Höhenmeter stehen dabei) oder „frei fahren“ mit Abbiegen per Click. Gelände-Kacheln für die Karte werden über das Protokoll `loopdem://` erzeugt (außerhalb der Welten werden die AWS-Kacheln durchgereicht), die Steigung kommt aus derselben Höhenformel.
+
 ## Einstellungen (⚙︎)
 
 - Fahrer- und Radgewicht (für Geschwindigkeit und Trainer-Physik)

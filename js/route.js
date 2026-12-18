@@ -1,5 +1,6 @@
 // Strecken: Routing (OSRM), Höhenprofil (Terrarium-Höhenkacheln), GPX, Position entlang der Strecke.
 
+import { worldEleAt } from './worlds.js?v=1.13.0';
 export const ELEVATION_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 const ROUTER = {
   bike: 'https://routing.openstreetmap.de/routed-bike/route/v1/driving/',
@@ -197,6 +198,9 @@ const sampleTile = (tile, x, y) => {
 
 /** Höhe (m) für jeden Punkt – aus der besten verfügbaren Quelle. */
 export async function fetchElevations(points, onProgress) {
+  // Virtuelle Welten: Höhe direkt aus der Formel
+  const wl = points.map(worldEleAt);
+  if (wl.every((h) => h != null)) { onProgress?.(1); return wl; }
   // Kacheln je Quelle gruppieren; fehlt eine Kachel, rutschen ihre Punkte zur nächsten Quelle
   let todo = points.map((p, i) => i);
   const out = new Array(points.length);

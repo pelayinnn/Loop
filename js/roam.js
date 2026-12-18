@@ -1,7 +1,7 @@
 // Freie Fahrt: an einem Punkt starten und an jeder Kreuzung links / geradeaus / rechts wählen.
 // Straßennetz kommt live aus OpenStreetMap (Overpass API).
-import { haversine, bearing, resample, fetchElevations, buildProfile } from './route.js?v=1.12.0';
-import { decodeLayer } from './mvt.js?v=1.12.0';
+import { haversine, bearing, resample, fetchElevations, buildProfile } from './route.js?v=1.13.0';
+import { decodeLayer } from './mvt.js?v=1.13.0';
 
 // Straßen aus denselben Vektorkacheln wie die Karte (OpenFreeMap, Zoom 14) – schneller CDN, kein Überlastungsproblem.
 const TILEJSON = 'https://tiles.openfreemap.org/planet';
@@ -167,8 +167,9 @@ function pickOptions(outs, inEdge) {
   const closest = (list, target) => sorted(list, target)[0];
   opt.straight = closest(outs.filter((o) => Math.abs(o.rel) <= 40), 0);
   // Mehrere Abzweige auf einer Seite: alle wählbar (nochmal drücken = nächster)
-  opt.lefts = sorted(outs.filter((o) => o.rel < -25 && o.id !== opt.straight), -90);
-  opt.rights = sorted(outs.filter((o) => o.rel > 25 && o.id !== opt.straight), 90);
+  // Gabelung mit zwei fast geraden Ästen: der zweite zählt als links bzw. rechts
+  opt.lefts = sorted(outs.filter((o) => o.rel < 0 && o.id !== opt.straight), -90);
+  opt.rights = sorted(outs.filter((o) => o.rel >= 0 && o.id !== opt.straight), 90);
   opt.left = opt.lefts[0];
   opt.right = opt.rights[0];
   // Ohne Wahl: auf derselben Straße bleiben. Gleicher Name/Nummer gewinnt, sonst die
@@ -303,6 +304,7 @@ async function loadTile(g, tx, ty) {
 
 /** Sorgt dafür, dass die Kachel um p und ihre 8 Nachbarn geladen sind */
 async function ensureArea(p, g = roam.g) {
+  if (roam.world) return; // virtuelle Welt: Straßennetz ist schon komplett da
   const [fx, fy] = tileXY(p[0], p[1]);
   const tx = Math.floor(fx); const ty = Math.floor(fy);
   const jobs = [];
@@ -397,8 +399,10 @@ function serialize(fn) {
 }
 
 /** Startet eine Freie Fahrt am Punkt p ([lon,lat]). Gibt das Profil zurück. */
-export const startRoam = serialize(async (p, maxSnap = 400) => {
+export const startRoam = serialize(async (p, maxSnap = 400, world = null) => {
   roam.g = createGraph();
+  roam.world = world;
+  if (world) for (const r of world.roads) addLine(roam.g, r.ll, r.info);
   await ensureArea(p);
   const s = snap(p);
   if (!s || haversine(s.pt, p) > maxSnap) throw new Error('Keine Straße in der Nähe – tippe näher an eine Straße.');

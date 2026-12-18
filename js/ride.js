@@ -1,5 +1,6 @@
 // 3D-Karte (MapLibre + OpenStreetMap/OpenFreeMap) und Fahrt entlang einer Strecke.
-import { PRESETS, ELEVATION_TILES, fetchRoute, profileFromCoords, positionAt, parseGpx } from './route.js?v=1.12.0';
+import { registerDemProtocol, DEM_TILES, addWorldLayersFor } from './worlds.js?v=1.13.0';
+import { PRESETS, fetchRoute, profileFromCoords, positionAt, parseGpx } from './route.js?v=1.13.0';
 
 const $ = (id) => document.getElementById(id);
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
@@ -72,6 +73,7 @@ export async function initMap() {
   if (ride.map) { ride.map.resize(); return; }
   await ensureMapLib();
   const maplibregl = window.maplibregl;
+  registerDemProtocol(maplibregl);
 
   const map = new maplibregl.Map({
     container: 'map',
@@ -88,7 +90,7 @@ export async function initMap() {
   map.on('load', () => {
     map.addSource('dem', {
       type: 'raster-dem',
-      tiles: [ELEVATION_TILES],
+      tiles: [DEM_TILES],
       encoding: 'terrarium',
       tileSize: 256,
       maxzoom: 14,
@@ -143,7 +145,7 @@ let bikeBearing = null;
 async function addBike(map) {
   try {
     const [THREE, { createBikeLayer }] = await Promise.all([
-      import('../vendor/three-lite.min.js'), import('./bike3d.js?v=1.12.0')]);
+      import('../vendor/three-lite.min.js'), import('./bike3d.js?v=1.13.0')]);
     bike = createBikeLayer(THREE, { scale: BIKE_SCALE });
     map.addLayer(bike.layer);
     map.setLayoutProperty('rider', 'visibility', 'none');
@@ -162,6 +164,7 @@ const emptyLine = () => ({ type: 'Feature', geometry: { type: 'LineString', coor
 export function showRouteOnMap(fit) {
   const map = ride.map;
   if (!map || !ride.mapReady || !ride.profile) return;
+  try { addWorldLayersFor(map, ride.profile.points, { before: 'route-casing' }); } catch (e) { ride.onLog('Welt:', e.message); }
   map.getSource('route').setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: ride.profile.points }, properties: {} });
   if (fit === 'start') {
     map.jumpTo({ center: ride.profile.points[0], zoom: 16, pitch: 60 });

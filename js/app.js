@@ -2,26 +2,27 @@ import {
   UUID, RIDE_ON, ftms, zwiftHub, parseIndoorBikeData, describeFtmsResponse,
   decodeZwiftNotification, DEFAULT_BINDINGS, BTN_LABEL, GEAR_RATIOS, DEFAULT_GEAR,
   equivalentGrade, stepSpeed,
-} from './protocol.js?v=1.12.0';
+} from './protocol.js?v=1.13.0';
 import {
-  ride, rideGrade, rideAdvance, initMap, loadPreset, restoreRoute, loadGpxFile, restartRoute,
+  ride, rideGrade, rideAdvance, initMap, loadPreset, loadCoords, restoreRoute, loadGpxFile, restartRoute,
   startDrawing, finishDrawing, cancelDrawing, setRouteStatus, drawProfile, PRESETS,
   setRoamProfile, pickStartOnMap, clearRoute, undoDrawPoint,
   zoomBy,
-} from './ride.js?v=1.12.0';
-import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.12.0';
-import { positionAt } from './route.js?v=1.12.0';
-import { buildTcx, saveFile } from './export.js?v=1.12.0';
-import { randomPlace } from './places.js?v=1.12.0';
-import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.12.0';
-import { getSession, signIn, signUp, signOut, sync as cloudSync, markDeleted } from './cloud.js?v=1.12.0';
-import { every } from './ticker.js?v=1.12.0';
-import { playReplay } from './replay.js?v=1.12.0';
-import { buildGears, CHAINRINGS, CASSETTES } from './gears.js?v=1.12.0';
-import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.12.0';
-import { BTN } from './protocol.js?v=1.12.0';
+} from './ride.js?v=1.13.0';
+import { roam, startRoam, roamExtendIfNeeded, uTurn, stopRoam, roadNameAt, roamPrefetch } from './roam.js?v=1.13.0';
+import { positionAt } from './route.js?v=1.13.0';
+import { buildTcx, saveFile } from './export.js?v=1.13.0';
+import { randomPlace } from './places.js?v=1.13.0';
+import { saveActivity, deleteActivity, getActivity, listActivities, askPersistent, summarize, exportBackup, importBackup, deleteProfileActivities } from './store.js?v=1.13.0';
+import { getSession, signIn, signUp, signOut, sync as cloudSync, markDeleted } from './cloud.js?v=1.13.0';
+import { every } from './ticker.js?v=1.13.0';
+import { playReplay } from './replay.js?v=1.13.0';
+import { WORLD_LIST, getWorld } from './worlds.js?v=1.13.0';
+import { buildGears, CHAINRINGS, CASSETTES } from './gears.js?v=1.13.0';
+import { loadProfiles, switchProfile, addProfile, renameProfile, removeProfile } from './profiles.js?v=1.13.0';
+import { BTN } from './protocol.js?v=1.13.0';
 
-const VERSION = '1.12.0';
+const VERSION = '1.13.0';
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -981,10 +982,10 @@ async function beginRandomRoam() {
   }
 }
 
-async function beginRoam(p, { label = '', maxSnap, quiet = false } = {}) {
+async function beginRoam(p, { label = '', maxSnap, quiet = false, world = null } = {}) {
   try {
     setRouteStatus(label ? `${label} – lade Straßennetz…` : 'Lade Straßennetz…');
-    const prof = await startRoam(p, maxSnap);
+    const prof = await startRoam(p, maxSnap, world);
     if (!prof) return true; // läuft schon
     setRoamProfile(prof, { start: true });
     ride.place = label;
@@ -1177,6 +1178,12 @@ function initUi() {
   ride.onLog = log;
   ride.onRouteChange = () => { sentGrade = null; if (!ride.roam) smoothRouteGrade = null; renderRouteInfo(); drawProfile(); applyResistance(true); };
   $('presetGroup').innerHTML = PRESETS.map((p) => `<option value="${p.id}">${p.name}</option>`).join('');
+  const kmTxt = (v) => v.toFixed(1).replace('.', ',');
+  $('worldGroup').innerHTML = WORLD_LIST.map(({ id }) => {
+    const w = getWorld(id);
+    return `<option value="world:${id}:roam">${w.name} – frei fahren</option>` +
+      w.routes.map((r) => `<option value="world:${id}:${r.id}">${w.name} – ${r.name} · ${kmTxt(r.distKm)} km · ${Math.round(r.gainM)} hm</option>`).join('');
+  }).join('');
   const routeErr = (e) => { log('Strecke:', e.message); setRouteStatus('Fehler: ' + e.message); };
   const showDrawButtons = (on) => {
     $('drawDone').classList.toggle('hidden', !on);
@@ -1207,6 +1214,14 @@ function initUi() {
     if (v === 'roam-gijon') return beginRoam([-5.655350, 43.540904], { label: 'Gijón' });
     if (v === 'roam-alpe') return beginRoam([6.0335, 45.0563], { label: "Bourg-d'Oisans" });
     if (v === 'roam-random') return beginRandomRoam();
+    if (v.startsWith('world:')) {
+      const [, wid, rid] = v.split(':');
+      const w = getWorld(wid);
+      if (rid === 'roam') return beginRoam(w.startLL, { label: `Welt ${w.name}`, world: w });
+      const r = w.routes.find((x) => x.id === rid);
+      stopRoam();
+      return loadCoords(r.ll, `${w.name}: ${r.name}`).catch(routeErr);
+    }
     stopRoam();
     loadPreset(v).catch(routeErr);
   };
